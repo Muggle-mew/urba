@@ -9,7 +9,7 @@ export function ChatPanel() {
     <section className={`chat-panel${open ? ' chat-open' : ' chat-collapsed'}`} aria-label="Чат">
       <div className="panel-head chat-head">
         <span className="section-title">Чат</span>
-        <span className="chat-status">офлайн · сервер не подключён</span>
+        <span className="chat-status">офлайн<span className="chat-status-detail"> · сервер не подключён</span></span>
         <button
           type="button"
           className="btn btn-ghost btn-small chat-toggle"

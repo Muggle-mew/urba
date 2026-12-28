@@ -696,6 +696,11 @@ try {
   await waitSceneBg();
   await page.waitForTimeout(300);
   const mobileChatBox = await page.locator('.chat-panel').boundingBox();
+  const mobileChatSingleRow = await page.locator('.chat-head').evaluate((head) => {
+    const boxes = [...head.children].map((child) => child.getBoundingClientRect());
+    return boxes.every((box) => box.height > 0 && box.top < boxes[0].bottom && box.bottom > boxes[0].top)
+      && head.scrollWidth <= head.clientWidth;
+  });
   const mobileChatCollapsed = (await page.locator('.chat-panel.chat-collapsed').count()) === 1;
   await page.locator('.chat-toggle').click();
   const mobileChatInputDisabled = await page.locator('.chat-panel .chat-input').isDisabled();
@@ -729,10 +734,11 @@ try {
       /Сначала показаны подходящие/.test(raidersModal) &&
       /Сдать задание: Смотритель Мирон/.test(raidersModal) &&
       mobileChatCollapsed &&
+      mobileChatSingleRow &&
       mobileChatInputDisabled &&
       Boolean(mobileChatBox) &&
       mobileChatBox.height <= 80,
-    `строка: «${raidersRow}»; первая цель: ${targets[0]?.slice(0, 70)}; вторая: ${targets[1]?.slice(0, 30)}; чат: ${mobileChatBox ? Math.round(mobileChatBox.height) : '?'}px`,
+    `строка: «${raidersRow}»; первая цель: ${targets[0]?.slice(0, 70)}; вторая: ${targets[1]?.slice(0, 30)}; один ряд: ${mobileChatSingleRow}, чат: ${mobileChatBox ? Math.round(mobileChatBox.height) : '?'}px`,
   );
 
   // ---------- 16. Мобильный бой: сводка, вкладки, закреплённое действие, журнал, последняя карточка ----------
