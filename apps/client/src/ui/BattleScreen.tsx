@@ -69,13 +69,6 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
     return undefined;
   }, [battle.player.hp, battle.enemy.hp]);
 
-  useEffect(() => {
-    // Новый ход — сбрасываем выбор приёма: следующий ход снова начинается с обычной атаки.
-    setAbilityId('');
-    setComboId('');
-    setErrorMsg(null);
-  }, [battle.turn, battle.status]);
-
   const player = battle.player;
   const enemy = battle.enemy;
   const playerHpPct = Math.max(0, Math.min(100, (player.hp / player.maxHp) * 100));
@@ -118,6 +111,9 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
       comboId: comboId || undefined,
     };
     onTurn(action);
+    // Приём действует один ход, выбранные зоны сохраняются.
+    setAbilityId('');
+    setComboId('');
   };
 
   const playerAbilities = ABILITIES.filter((a) => player.abilities.includes(a.id));

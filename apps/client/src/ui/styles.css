@@ -3891,6 +3891,9 @@ h3 {
   .chat-panel.chat-collapsed {
     padding: 4px 12px;
   }
+  .chat-collapsed .chat-status-detail {
+    display: none;
+  }
   .battle-tutorial {
     font-size: 11.5px;
   }

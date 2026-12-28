@@ -1,16 +1,18 @@
 // E2E-проверка URBA: полноценный десктопный макет (одно окно), карта, фракции, InteractiveScene, mobile-first.
 // Запуск: node scripts/e2e.mjs   (нужен работающий preview на http://localhost:4173/)
 import { chromium } from 'playwright';
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // Базовый URL можно переопределить (например, для проверки сборки из подпапки): E2E_BASE=http://localhost:4188/urba-static/
 const BASE = process.env.E2E_BASE || 'http://localhost:4173/';
-const SHOTS = 'E:\\Urba\\docs\\screenshots';
-const EXE = 'E:\\Urba\\.playwright-browsers\\chromium-1260\\chrome-win64\\chrome.exe';
-mkdirSync(SHOTS, { recursive: true });
-for (const f of readdirSync(SHOTS)) {
-  if (f.endsWith('.png')) rmSync(`${SHOTS}\\${f}`, { force: true });
-}
+const root = fileURLToPath(new URL('../.tmp/e2e/', import.meta.url));
+mkdirSync(root, { recursive: true });
+const SHOTS = mkdtempSync(join(root, 'run-'));
+const EXE = process.env.E2E_CHROMIUM_PATH || undefined;
+console.log('E2E:', SHOTS);
 
 const lines = [];
 const log = (s) => {
@@ -29,7 +31,7 @@ let browser;
 let exitCode = 0;
 
 try {
-  browser = await chromium.launch({ executablePath: EXE, headless: true, args: ['--no-sandbox'] });
+  browser = await chromium.launch({ executablePath: EXE, headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ru-RU' });
   const page = await context.newPage();
   page.on('console', (msg) => {
@@ -38,7 +40,7 @@ try {
   page.on('pageerror', (err) => consoleErrors.push('pageerror: ' + err.message));
 
   const shot = async (name) => {
-    await page.screenshot({ path: `${SHOTS}\\${name}.png`, fullPage: false });
+    await page.screenshot({ path: join(SHOTS, name + '.png'), fullPage: false });
     log(`  снимок: ${name}.png`);
   };
   const gold = async () => {
@@ -227,11 +229,20 @@ try {
           tutLower.includes('пробит') &&
           tutLower.includes('брон') &&
           tut.includes('Пример на этом противнике');
-        // Выбираем вторую смежную зону атаки (Голова к Груди), затем связку с кровотечением и делаем первый ход.
+        // После способности и связки остаются выбранные зоны, но не сам приём.
         await page.locator('.zone-btn.attack').filter({ hasText: 'Голова' }).click();
-        await page.locator('.combo-card').filter({ hasText: 'Разрывные очереди' }).first().click();
-        await page.locator('.battle-panel button.btn-primary.btn-big').click();
-        await page.waitForTimeout(350);
+        const submit = page.locator('.battle-panel button.btn-primary.btn-big');
+        for (const name of ['Бронепластины', 'Разрывные очереди']) {
+          await page.locator('.combo-card').filter({ hasText: name }).click();
+          if (!(await submit.innerText()).includes(name)) throw new Error('Не выбран приём: ' + name);
+          await submit.click();
+          await page.getByRole('button', { name: /^Совершить ход/ }).waitFor({ timeout: 3000 });
+          if (await page.locator('.combo-card.active').count() ||
+              (await page.locator('.zone-btn.attack.selected').count()) !== 2 ||
+              (await page.locator('.zone-btn.defense.selected').count()) !== 2) {
+            throw new Error('Ошибка сброса приёма или сохранения зон: ' + name);
+          }
+        }
         let before = await readSave();
         // Если первый выстрел связки не попал (уклонение), делаем ещё ходы, пока кровотечение не появится.
         let tries = 0;
@@ -685,6 +696,11 @@ try {
   await waitSceneBg();
   await page.waitForTimeout(300);
   const mobileChatBox = await page.locator('.chat-panel').boundingBox();
+  const mobileChatSingleRow = await page.locator('.chat-head').evaluate((head) => {
+    const boxes = [...head.children].map((child) => child.getBoundingClientRect());
+    return boxes.every((box) => box.height > 0 && box.top < boxes[0].bottom && box.bottom > boxes[0].top)
+      && head.scrollWidth <= head.clientWidth;
+  });
   const mobileChatCollapsed = (await page.locator('.chat-panel.chat-collapsed').count()) === 1;
   await page.locator('.chat-toggle').click();
   const mobileChatInputDisabled = await page.locator('.chat-panel .chat-input').isDisabled();
@@ -718,10 +734,11 @@ try {
       /Сначала показаны подходящие/.test(raidersModal) &&
       /Сдать задание: Смотритель Мирон/.test(raidersModal) &&
       mobileChatCollapsed &&
+      mobileChatSingleRow &&
       mobileChatInputDisabled &&
       Boolean(mobileChatBox) &&
       mobileChatBox.height <= 80,
-    `строка: «${raidersRow}»; первая цель: ${targets[0]?.slice(0, 70)}; вторая: ${targets[1]?.slice(0, 30)}; чат: ${mobileChatBox ? Math.round(mobileChatBox.height) : '?'}px`,
+    `строка: «${raidersRow}»; первая цель: ${targets[0]?.slice(0, 70)}; вторая: ${targets[1]?.slice(0, 30)}; один ряд: ${mobileChatSingleRow}, чат: ${mobileChatBox ? Math.round(mobileChatBox.height) : '?'}px`,
   );
 
   // ---------- 16. Мобильный бой: сводка, вкладки, закреплённое действие, журнал, последняя карточка ----------
@@ -964,5 +981,5 @@ log(`Итого: ${checks.length - failed} / ${checks.length} PASS`);
 if (failed > 0 || consoleErrors.length > 0 || checks.length < 17) exitCode = 1;
 log(`EXIT: ${exitCode}`);
 
-writeFileSync(`${SHOTS}\\run-log.txt`, lines.join('\n'), 'utf8');
+writeFileSync(join(SHOTS, 'run-log.txt'), lines.join('\n'), 'utf8');
 process.exit(exitCode);
