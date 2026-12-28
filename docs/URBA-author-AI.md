@@ -13,9 +13,9 @@
 - [Ветка docs/team-audit-workflow](https://github.com/Muggle-mew/urba/tree/docs/team-audit-workflow)
 - [PR №1 с обсуждением и вопросами команды](https://github.com/Muggle-mew/urba/pull/1)
 - [Все изменения PR относительно main](https://github.com/Muggle-mew/urba/pull/1/files)
-- [Проверки PR](https://github.com/Muggle-mew/urba/pull/1/checks) и [успешный запуск для коммита 6471a16](https://github.com/Muggle-mew/urba/actions/runs/52360654604)
+- [Проверки PR](https://github.com/Muggle-mew/urba/pull/1/checks) и [отзыв автора по предыдущей версии](https://github.com/Muggle-mew/urba/pull/1#issuecomment-8161888542)
 
-Репозиторий — `Muggle-mew/urba`. При использовании GitHub API или коннектора указывай `ref=docs/team-audit-workflow` явно. На момент подготовки файла последним проверенным коммитом был [6471a16](https://github.com/Muggle-mew/urba/commit/6471a1654b5ef4a11c8ad553b818087eecfe664b). В начале отчёта укажи фактический SHA ветки и состояние PR. Если появились новые коммиты, оцени актуальную версию и отметь отличия. Не переноси результат старого CI на новый коммит.
+Репозиторий — `Muggle-mew/urba`. При использовании GitHub API или коннектора указывай `ref=docs/team-audit-workflow` явно. После отзыва ветка синхронизирована с main на `3c9b4c9`. В начале отчёта укажи фактический SHA ветки и состояние PR. Если появились новые коммиты, оцени актуальную версию и отметь отличия. Не переноси результат старого CI на новый коммит.
 
 Если в локальной копии уже есть нужная ветка, можно читать её без переключения рабочей копии. Пример для первого документа.
 
@@ -37,7 +37,7 @@ git show origin/docs/team-audit-workflow:docs/creator-guide.md
 | [README](https://github.com/Muggle-mew/urba/blob/docs/team-audit-workflow/README.md), [правила для агентов](https://github.com/Muggle-mew/urba/blob/docs/team-audit-workflow/AGENTS.md), [архитектурные решения](https://github.com/Muggle-mew/urba/tree/docs/team-audit-workflow/docs/adr) | Исходные ограничения, ранее принятые решения и новые предложения |
 | [Правила боя](https://github.com/Muggle-mew/urba/blob/docs/team-audit-workflow/docs/battle-math.md), [движок](https://github.com/Muggle-mew/urba/tree/docs/team-audit-workflow/packages/engine/src), [баланс](https://github.com/Muggle-mew/urba/blob/docs/team-audit-workflow/packages/shared/src/balance.ts), [игровые данные](https://github.com/Muggle-mew/urba/tree/docs/team-audit-workflow/packages/shared/src/data) | Насколько выводы аудита соответствуют реальным правилам и наградам |
 | [Клиент](https://github.com/Muggle-mew/urba/tree/docs/team-audit-workflow/apps/client/src/ui), [сохранения](https://github.com/Muggle-mew/urba/tree/docs/team-audit-workflow/apps/client/src/repositories) | Что происходит при обновлении страницы, завершении боя и ошибке записи |
-| [Симуляция боёв](https://github.com/Muggle-mew/urba/blob/docs/team-audit-workflow/scripts/combat-baseline.ts), [тест полной сумки](https://github.com/Muggle-mew/urba/blob/docs/team-audit-workflow/packages/engine/tests/quest-capacity.test.ts), [браузерный сценарий](https://github.com/Muggle-mew/urba/blob/docs/team-audit-workflow/scripts/e2e.mjs), [CI](https://github.com/Muggle-mew/urba/blob/docs/team-audit-workflow/.github/workflows/verify.yml) | Проверь методику, ожидаемое падение и пробелы покрытия. Сверь описание PR с последними коммитами |
+| [Симуляция боёв](https://github.com/Muggle-mew/urba/blob/docs/team-audit-workflow/scripts/combat-baseline.ts), [тест полной сумки](https://github.com/Muggle-mew/urba/blob/docs/team-audit-workflow/packages/engine/tests/quest-capacity.test.ts), [браузерный сценарий](https://github.com/Muggle-mew/urba/blob/docs/team-audit-workflow/scripts/e2e.mjs), [CI](https://github.com/Muggle-mew/urba/blob/docs/team-audit-workflow/.github/workflows/verify.yml) | Проверь методику, регрессии полной сумки и пробелы покрытия. Сверь описание PR с последними коммитами |
 | [Идея](https://github.com/Muggle-mew/urba/blob/docs/team-audit-workflow/.github/ISSUE_TEMPLATE/idea.md), [ошибка](https://github.com/Muggle-mew/urba/blob/docs/team-audit-workflow/.github/ISSUE_TEMPLATE/bug.md), [техническая задача](https://github.com/Muggle-mew/urba/blob/docs/team-audit-workflow/.github/ISSUE_TEMPLATE/task.md), [шаблон PR](https://github.com/Muggle-mew/urba/blob/docs/team-audit-workflow/.github/pull_request_template.md) | Достаточно ли этих форм для передачи идеи и проверки результата |
 
 ### 3. Проведи независимую оценку
@@ -45,7 +45,7 @@ git show origin/docs/team-audit-workflow:docs/creator-guide.md
 1. Объясни мне простым языком, что команда уже сделала, что пока предложено и что изменится для игрока после слияния PR. Отдельно укажи, что требует публикации на GitHub Pages.
 2. Проверь аргументы аудита по исходникам. Для спорных выводов укажи файл, функцию или строки, степень уверенности и способ проверки. Если у тебя есть сведения о первоначальном замысле, сопоставь их с предложениями. Не придумывай мои предпочтения.
 3. Разбери бои, экономику, повторяющиеся награды, фракции и рост персонажа. Объясни, что показывают 5 000 симуляций за Ржавых против рейдера и чего они не позволяют заключить об остальных фракциях.
-4. Проверь риски потери прогресса и предметов. Объясни, как CI может пройти при известном дефекте полной сумки и что нужно проверить после исправления.
+4. Проверь риски потери прогресса и предметов. Сверь исправления ENG-01 и URBA-19 с тестами. Объясни, что проверено автоматически и какие риски остались.
 5. Оцени трудоёмкость взаимодействия для автора. Предложи, какие шаги можно убрать или упростить. Покажи на одном примере путь от моей фразы до задания и приёмки.
 
 ### 4. Помоги мне принять решения
@@ -54,7 +54,7 @@ git show origin/docs/team-audit-workflow:docs/creator-guide.md
 
 - **Полная сумка.** Оставлять задание готовым к сдаче до освобождения места или выдавать предмет позднее? Как быть, если сдача ампулы сама освобождает слот?
 - **Две зоны атаки.** Сохранить преимущество и научить игрока им пользоваться или проверить цену второго удара? Как измерить результат?
-- **Награда за «Сыворотку».** Оставить шлем, заменить его или дать выбор? Замена на аптечку в руководстве служит примером и пока не утверждена.
+- **Награда за «Сыворотку».** Сохранить реализованный выбор при наличии шлема или изменить его? Замена на аптечку в руководстве служит примером и пока не утверждена.
 - **Выпуск.** Кто принимает игровой результат, кто публикует проверенную версию и кто решает вопрос об откате?
 
 ### 5. Верни мне один отчёт на русском языке

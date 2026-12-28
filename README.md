@@ -6,6 +6,8 @@
 
 ## Работа над игрой
 
+[Начать с задания для автора и его нейросети](docs/URBA-author-AI.md)
+
 - [Автору и его ИИ-помощнику](docs/creator-guide.md) · [Как передавать задачи и принимать работу](docs/team.md)
 - [План и первая задача](docs/roadmap.md) · [Аудит кода](docs/engineering-audit.md) · [Проверки](docs/qa.md) · [Публикация](docs/deploy.md)
 
