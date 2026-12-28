@@ -1,16 +1,18 @@
 // E2E-проверка URBA: полноценный десктопный макет (одно окно), карта, фракции, InteractiveScene, mobile-first.
 // Запуск: node scripts/e2e.mjs   (нужен работающий preview на http://localhost:4173/)
 import { chromium } from 'playwright';
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // Базовый URL можно переопределить (например, для проверки сборки из подпапки): E2E_BASE=http://localhost:4188/urba-static/
 const BASE = process.env.E2E_BASE || 'http://localhost:4173/';
-const SHOTS = 'E:\\Urba\\docs\\screenshots';
-const EXE = 'E:\\Urba\\.playwright-browsers\\chromium-1260\\chrome-win64\\chrome.exe';
-mkdirSync(SHOTS, { recursive: true });
-for (const f of readdirSync(SHOTS)) {
-  if (f.endsWith('.png')) rmSync(`${SHOTS}\\${f}`, { force: true });
-}
+const root = fileURLToPath(new URL('../.tmp/e2e/', import.meta.url));
+mkdirSync(root, { recursive: true });
+const SHOTS = mkdtempSync(join(root, 'run-'));
+const EXE = process.env.E2E_CHROMIUM_PATH || undefined;
+console.log('E2E:', SHOTS);
 
 const lines = [];
 const log = (s) => {
@@ -29,7 +31,7 @@ let browser;
 let exitCode = 0;
 
 try {
-  browser = await chromium.launch({ executablePath: EXE, headless: true, args: ['--no-sandbox'] });
+  browser = await chromium.launch({ executablePath: EXE, headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ru-RU' });
   const page = await context.newPage();
   page.on('console', (msg) => {
@@ -38,7 +40,7 @@ try {
   page.on('pageerror', (err) => consoleErrors.push('pageerror: ' + err.message));
 
   const shot = async (name) => {
-    await page.screenshot({ path: `${SHOTS}\\${name}.png`, fullPage: false });
+    await page.screenshot({ path: join(SHOTS, name + '.png'), fullPage: false });
     log(`  снимок: ${name}.png`);
   };
   const gold = async () => {
@@ -491,5 +493,5 @@ log(`Итого: ${checks.length - failed} / ${checks.length} PASS`);
 if (failed > 0 || consoleErrors.length > 0 || checks.length < 13) exitCode = 1;
 log(`EXIT: ${exitCode}`);
 
-writeFileSync(`${SHOTS}\\run-log.txt`, lines.join('\n'), 'utf8');
+writeFileSync(join(SHOTS, 'run-log.txt'), lines.join('\n'), 'utf8');
 process.exit(exitCode);
