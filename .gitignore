@@ -38,3 +38,10 @@ assets-src/processed/
 # Секреты (не коммитить!)
 .github-token
 .github-token.txt
+
+# Временные логи локальных прогонов (не часть проекта)
+.e2e-log.txt
+.e2e-live-log.txt
+.build-log.txt
+.test-log.txt
+.lint-log.txt

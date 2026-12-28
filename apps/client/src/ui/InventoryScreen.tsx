@@ -4,13 +4,14 @@ import {
   ALL_ZONES,
   BALANCE,
   COMBO_BY_ID,
+  FACTIONS,
   PLAYER_SPRITE,
   PLAYER_ABILITY_IDS,
   SLOT_NAMES,
   ZONE_NAMES,
   getItemDef,
 } from '@urba/shared';
-import type { EquipSlot, EquipmentState, GameState, InventoryItem, StatKey } from '@urba/shared';
+import type { EquipSlot, GameState, InventoryItem, StatKey } from '@urba/shared';
 import {
   checkRequirements,
   equipItem,
@@ -21,6 +22,18 @@ import {
   upgradeItem,
   consumeItem,
 } from '@urba/engine';
+import {
+  STAT_KEYS,
+  buildComparisonRows,
+  buildStatPointPreview,
+  buildUnequipComparisonRows,
+  equipmentStatBonus,
+  factionBonusLines,
+  formatChance,
+  formatDamageRange,
+  type ComparisonRow,
+} from './statFormat';
+import './stats.css';
 
 interface Props {
   game: GameState;
@@ -29,9 +42,14 @@ interface Props {
 }
 
 const SLOTS: EquipSlot[] = ['weapon', 'shield', 'head', 'chest', 'waist', 'legs'];
-const STAT_KEYS: StatKey[] = ['strength', 'dexterity', 'intuition', 'intelligence'];
 
 type Selection = { from: 'inv'; uid: string } | { from: 'slot'; slot: EquipSlot } | null;
+
+/** Состояние до вложения последнего очка — для кнопки «Отменить». */
+interface StatUndo {
+  previous: GameState;
+  stat: StatKey;
+}
 
 function itemIcon(item: InventoryItem): string {
   switch (item.kind) {
@@ -47,15 +65,13 @@ function itemIcon(item: InventoryItem): string {
   }
 }
 
-function equipmentWithoutCurrent(game: GameState, slot: EquipSlot | undefined): EquipmentState {
-  const copy: EquipmentState = { ...game.equipment };
-  if (slot) delete copy[slot];
-  return copy;
-}
-
 export function InventoryScreen({ game, onChange, onBack }: Props) {
   const [selected, setSelected] = useState<Selection>(null);
   const [message, setMessage] = useState<string | null>(null);
+  /** Характеристика, для которой сейчас показан предпросмотр прибавки (наведение/фокус на «+»). */
+  const [previewStat, setPreviewStat] = useState<StatKey | null>(null);
+  /** Стек состояний до вложения очков: «Отменить» возвращает последнее. */
+  const [undoStack, setUndoStack] = useState<StatUndo[]>([]);
 
   const derived = useMemo(() => recalcDerived(game.character, game.equipment), [game.character, game.equipment]);
 
@@ -65,23 +81,61 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
     return game.equipment[selected.slot] ?? null;
   }, [selected, game.inventory, game.equipment]);
 
-  const comparison = useMemo(() => {
-    if (!selectedItem) return null;
-    if (selected?.from === 'inv') {
-      if (!selectedItem.slot || selectedItem.kind === 'consumable' || selectedItem.kind === 'quest') return null;
-      const nextEquip = { ...equipmentWithoutCurrent(game, selectedItem.slot), [selectedItem.slot]: selectedItem };
-      return recalcDerived(game.character, nextEquip);
-    }
-    if (selected?.from === 'slot') {
-      const nextEquip = equipmentWithoutCurrent(game, selected.slot);
-      return recalcDerived(game.character, nextEquip);
-    }
-    return null;
-  }, [selected, selectedItem, game]);
+  // Сравнение только для экипируемых предметов: из сумки — «если надеть», из слота — «если снять».
+  const compareMode: 'equip' | 'unequip' | null = !selectedItem
+    ? null
+    : selected?.from === 'slot'
+      ? 'unequip'
+      : selectedItem.slot && selectedItem.kind !== 'consumable' && selectedItem.kind !== 'quest'
+        ? 'equip'
+        : null;
+
+  const deltaRows: ComparisonRow[] = useMemo(() => {
+    if (!selectedItem) return [];
+    if (selected?.from === 'slot') return buildUnequipComparisonRows(game, selected.slot);
+    if (selected?.from === 'inv' && compareMode === 'equip') return buildComparisonRows(game, selectedItem);
+    return [];
+  }, [selected, selectedItem, game, compareMode]);
+
+  // Предпросмотр вложения очка: считается на копии stats+1 через recalcDerived, очко не тратится.
+  const statPreview = useMemo(
+    () => (previewStat ? buildStatPointPreview(game.character, game.equipment, previewStat) : null),
+    [previewStat, game.character, game.equipment],
+  );
+
+  const factionLines = useMemo(
+    () => factionBonusLines(game.character.faction, derived),
+    [game.character.faction, derived],
+  );
+
+  // «Отменить» доступна, только пока состояние не ушло дальше вложения очка
+  // (тиканье восстановления HP/заряда не мешает, а смена экипировки/локации — мешает).
+  const lastUndo = undoStack.length > 0 ? undoStack[undoStack.length - 1] : null;
+  const undoValid = Boolean(
+    lastUndo &&
+      lastUndo.previous.character.freePoints - 1 === game.character.freePoints &&
+      lastUndo.previous.character.level === game.character.level &&
+      lastUndo.previous.character.exp === game.character.exp &&
+      lastUndo.previous.equipment === game.equipment &&
+      lastUndo.previous.inventory === game.inventory &&
+      lastUndo.previous.gold === game.gold &&
+      lastUndo.previous.locationId === game.locationId &&
+      STAT_KEYS.every((key) =>
+        key === lastUndo.stat
+          ? game.character.stats[key] === lastUndo.previous.character.stats[key] + 1
+          : game.character.stats[key] === lastUndo.previous.character.stats[key],
+      ),
+  );
 
   const flash = (text: string) => {
     setMessage(text);
     window.setTimeout(() => setMessage((m) => (m === text ? null : m)), 2500);
+  };
+
+  /** Любое действие с предметами завершает историю вложения очков. */
+  const clearStatHistory = () => {
+    setUndoStack([]);
+    setPreviewStat(null);
   };
 
   const handleEquip = (uid: string) => {
@@ -90,6 +144,7 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
       flash(res.error ?? 'Не удалось экипировать предмет');
       return;
     }
+    clearStatHistory();
     onChange(res.state);
     setSelected(null);
   };
@@ -100,6 +155,7 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
       flash(res.error ?? 'Не удалось снять предмет');
       return;
     }
+    clearStatHistory();
     onChange(res.state);
     setSelected(null);
   };
@@ -110,6 +166,7 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
       flash(res.error ?? 'Не удалось использовать предмет');
       return;
     }
+    clearStatHistory();
     onChange(res.state);
     setSelected(null);
   };
@@ -120,41 +177,40 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
       flash(res.error ?? 'Не удалось улучшить предмет');
       return;
     }
+    clearStatHistory();
     onChange(res.state);
     flash('Предмет улучшен!');
   };
 
   const handleStat = (stat: StatKey) => {
     if (game.character.freePoints <= 0) return;
+    setUndoStack((stack) => [...stack, { previous: game, stat }]);
     onChange(spendStatPoint(game, stat));
+    // Если очки ещё остались, а курсор/фокус всё ещё на «+», сразу показываем следующую прибавку.
+    setPreviewStat(game.character.freePoints - 1 > 0 ? stat : null);
+  };
+
+  const handleUndoStat = () => {
+    if (!lastUndo || !undoValid) return;
+    const previous = lastUndo.previous;
+    const prevDerived = recalcDerived(previous.character, previous.equipment);
+    setUndoStack((stack) => stack.slice(0, -1));
+    setPreviewStat(null);
+    // Возвращаем состояние до вложения очка (очко снова свободно, характеристики как были).
+    // Текущие HP/заряд сохраняем, но не выше прежнего максимума.
+    onChange({
+      ...previous,
+      character: {
+        ...previous.character,
+        hp: Math.min(game.character.hp, prevDerived.maxHp),
+        spirit: Math.min(game.character.spirit, prevDerived.maxSpirit),
+      },
+    });
   };
 
   const reqCheck = selected?.from === 'inv' && selectedItem ? checkRequirements(selectedItem, game) : null;
   const equippedAbilities = PLAYER_ABILITY_IDS.map((id) => ABILITY_BY_ID[id]).filter(Boolean);
   const comboList = Object.values(COMBO_BY_ID);
-
-  const deltaRows: { label: string; cur: string; next: string; better: number }[] = [];
-  if (comparison) {
-    const push = (label: string, cur: number, next: number) => {
-      if (cur === next) return;
-      deltaRows.push({
-        label,
-        cur: String(cur),
-        next: String(next),
-        better: next > cur ? 1 : -1,
-      });
-    };
-    push('Урон мин.', derived.minDamage, comparison.minDamage);
-    push('Урон макс.', derived.maxDamage, comparison.maxDamage);
-    for (const z of ALL_ZONES) {
-      push(`Броня: ${ZONE_NAMES[z]}`, derived.armor[z], comparison.armor[z]);
-    }
-    push('Макс. здоровье', derived.maxHp, comparison.maxHp);
-    push('Макс. заряд', derived.maxSpirit, comparison.maxSpirit);
-    deltaRows.push({ label: 'Крит, %', cur: String(Math.round(derived.critChance * 100)), next: String(Math.round(comparison.critChance * 100)), better: comparison.critChance > derived.critChance ? 1 : comparison.critChance < derived.critChance ? -1 : 0 });
-    deltaRows.push({ label: 'Уклонение, %', cur: String(Math.round(derived.dodgeChance * 100)), next: String(Math.round(comparison.dodgeChance * 100)), better: comparison.dodgeChance > derived.dodgeChance ? 1 : comparison.dodgeChance < derived.dodgeChance ? -1 : 0 });
-    deltaRows.push({ label: 'Парирование, %', cur: String(Math.round(derived.parryChance * 100)), next: String(Math.round(comparison.parryChance * 100)), better: comparison.parryChance > derived.parryChance ? 1 : comparison.parryChance < derived.parryChance ? -1 : 0 });
-  }
 
   return (
     <div className="inventory-screen">
@@ -184,7 +240,21 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
             </div>
             <div className="hero-meta">
               <div className="hero-name">{game.character.name}</div>
-              <div className="hero-faction">Уровень {game.character.level} · свободных очков: {game.character.freePoints}</div>
+              <div className="hero-faction">
+                {FACTIONS[game.character.faction].title} · уровень {game.character.level}
+              </div>
+              <div className={`inv-points ${game.character.freePoints > 0 ? 'has-points' : ''}`}>
+                {game.character.freePoints > 0 ? (
+                  <>
+                    <span>
+                      Свободных очков: <b>{game.character.freePoints}</b>
+                    </span>
+                    <span className="inv-points-hint">жмите «+» у характеристик</span>
+                  </>
+                ) : (
+                  <span>Свободных очков: 0</span>
+                )}
+              </div>
             </div>
           </div>
 
@@ -207,29 +277,94 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
 
           <div className="section-title">Характеристики</div>
           <div className="char-list">
-            {STAT_KEYS.map((k) => (
-              <div key={k} className="char-row">
+            {STAT_KEYS.map((k) => {
+              const bonus = equipmentStatBonus(game.character.stats, game.equipment, k);
+              return (
+              <div key={k} className="char-row inv-stat-row">
                 <span className="char-label">{statName(k)}</span>
                 <span className="char-value">{game.character.stats[k]}</span>
+                {bonus !== 0 && (
+                  <span
+                    className="stat-equip-bonus"
+                    title={`База ${game.character.stats[k]}, экипировка ${bonus > 0 ? '+' : ''}${bonus}`}
+                  >
+                    {bonus > 0 ? `+ ${bonus}` : `− ${Math.abs(bonus)}`} от экипировки
+                  </span>
+                )}
                 <button
                   type="button"
                   className="btn btn-ghost btn-round"
                   disabled={game.character.freePoints <= 0}
-                  aria-label={`Увеличить: ${statName(k)}`}
+                  aria-label={`Увеличить базовую характеристику: ${statName(k)}`}
+                  aria-describedby="stat-preview"
+                  title={
+                    game.character.freePoints > 0
+                      ? 'Увеличить базовую характеристику на 1 (тратит 1 свободное очко)'
+                      : 'Нет свободных очков'
+                  }
+                  onMouseEnter={() => setPreviewStat(k)}
+                  onMouseLeave={() => setPreviewStat((cur) => (cur === k ? null : cur))}
+                  onFocus={() => setPreviewStat(k)}
+                  onBlur={() => setPreviewStat((cur) => (cur === k ? null : cur))}
                   onClick={() => handleStat(k)}
                 >
                   +
                 </button>
               </div>
-            ))}
+              );
+            })}
           </div>
 
-          <div className="stat-grid">
-            <div className="stat-cell"><div className="stat-k">Урон</div><div className="stat-v">{derived.minDamage}–{derived.maxDamage}</div></div>
-            <div className="stat-cell"><div className="stat-k">Крит</div><div className="stat-v">{Math.round(derived.critChance * 100)}%</div></div>
-            <div className="stat-cell"><div className="stat-k">Уклонение</div><div className="stat-v">{Math.round(derived.dodgeChance * 100)}%</div></div>
-            <div className="stat-cell"><div className="stat-k">Парирование</div><div className="stat-v">{Math.round(derived.parryChance * 100)}%</div></div>
+          <div id="stat-preview" className={`stat-preview ${statPreview ? 'is-active' : ''}`} aria-live="polite">
+            {statPreview ? (
+              <>
+                <div className="stat-preview-head">
+                  <span className="stat-preview-kicker">Прибавка за очко</span>
+                  <b>
+                    {statPreview.statLabel} {statPreview.from} → {statPreview.to}
+                  </b>
+                </div>
+                {statPreview.changes.length > 0 ? (
+                  <div className="stat-preview-changes">
+                    {statPreview.changes.map((change) => (
+                      <span key={change} className="stat-preview-change">
+                        {change}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="stat-preview-changes">Характеристики не изменятся.</div>
+                )}
+              </>
+            ) : (
+              <div className="stat-preview-hint">
+                Наведите на «+» — покажем прибавку за очко. Тратится только по нажатию.
+              </div>
+            )}
           </div>
+
+          {lastUndo && undoValid && (
+            <div className="stat-undo" role="status">
+              <span className="stat-undo-text">Очко вложено в «{statName(lastUndo.stat)}».</span>
+              <button type="button" className="btn btn-ghost btn-small stat-undo-btn" onClick={handleUndoStat}>
+                Отменить
+              </button>
+            </div>
+          )}
+
+          <div className="stat-grid">
+            <div className="stat-cell"><div className="stat-k">Урон</div><div className="stat-v">{formatDamageRange(derived.minDamage, derived.maxDamage)}</div></div>
+            <div className="stat-cell"><div className="stat-k">Крит</div><div className="stat-v">{formatChance(derived.critChance)}</div></div>
+            <div className="stat-cell"><div className="stat-k">Уклонение</div><div className="stat-v">{formatChance(derived.dodgeChance)}</div></div>
+            <div className="stat-cell"><div className="stat-k">Парирование</div><div className="stat-v">{formatChance(derived.parryChance)}</div></div>
+          </div>
+          {factionLines.length > 0 && (
+            <div className="stat-faction" aria-label="Бонусы фракции">
+              {factionLines.map((line) => (
+                <div key={line} className="stat-faction-line">{line}</div>
+              ))}
+            </div>
+          )}
           <div className="armor-list">
             <div className="section-title small">Броня по зонам</div>
             {([1, 2, 3, 4] as const).map((z) => (
@@ -245,7 +380,7 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
             {equippedAbilities.map((a) => (
               <div key={a.id} className="ability-mini">
                 <span>{a.name}</span>
-                <span className="muted">({a.spiritCost} заряда)</span>
+                <span className="muted">({a.spiritCost} ед. заряда)</span>
               </div>
             ))}
           </div>
@@ -254,7 +389,7 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
             {comboList.map((c) => (
               <div key={c.id} className="ability-mini">
                 <span>{c.name}</span>
-                <span className="muted">({c.spiritCost} заряда)</span>
+                <span className="muted">({c.spiritCost} ед. заряда)</span>
               </div>
             ))}
           </div>
@@ -352,7 +487,7 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
                   <div key={z}><span>Броня: {ZONE_NAMES[z]}</span><b>+{selectedItem.armor?.[z]}</b></div>
                 ))}
                 {selectedItem.bonuses && Object.entries(selectedItem.bonuses).map(([k, v]) => (
-                  <div key={k}><span>{bonusLabel(k)}</span><b>+{typeof v === 'number' && (k === 'critChance' || k === 'dodgeChance' || k === 'parryChance') ? `${Math.round(v * 100)}%` : v}</b></div>
+                  <div key={k}><span>{bonusLabel(k)}</span><b>+{typeof v === 'number' && (k === 'critChance' || k === 'dodgeChance' || k === 'parryChance') ? formatChance(v) : v}</b></div>
                 ))}
                 <div><span>Прочность</span><b>{selectedItem.durability} / {selectedItem.maxDurability}</b></div>
                 <div><span>Цена / продажа</span><b>{selectedItem.price} / {selectedItem.sellPrice} 🪙</b></div>
@@ -373,7 +508,7 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
               {selectedItem.use && (
                 <div className="req-box">
                   При использовании: {selectedItem.use.hp ? `+${selectedItem.use.hp} здоровья` : ''}
-                  {selectedItem.use.spirit ? `+${selectedItem.use.spirit} заряда` : ''}
+                  {selectedItem.use.spirit ? `+${selectedItem.use.spirit} ед. заряда` : ''}
                 </div>
               )}
               {selectedItem.upgradesTo && getItemDef(selectedItem.upgradesTo) && (
@@ -384,7 +519,7 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
             </div>
           )}
 
-          {comparison && (
+          {compareMode && (
             <div className="compare-box">
               <div className="section-title small">Изменение характеристик</div>
               {deltaRows.length === 0 && <div className="hint-text small">Характеристики не изменятся.</div>}

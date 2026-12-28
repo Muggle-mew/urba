@@ -123,7 +123,7 @@ export function DungeonScreen({
     setFlash(
       res.healedHp === 0 && res.healedSpirit === 0
         ? 'Вы и так полны сил.'
-        : `Отдых восстановил ${res.healedHp ?? 0} здоровья и ${res.healedSpirit ?? 0} заряда.`,
+        : `Отдых восстановил ${res.healedHp ?? 0} здоровья и ${res.healedSpirit ?? 0} ед. заряда.`,
     );
   };
 

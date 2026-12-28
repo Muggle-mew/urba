@@ -12,7 +12,7 @@ import {
   WORLD_MAP_LOCATIONS,
   levelRangeText,
 } from '@urba/shared';
-import type { CityDef, DungeonDef, LevelRange, LocationDef } from '@urba/shared';
+import type { CityDef, DungeonDef, GameState, LevelRange, LocationDef } from '@urba/shared';
 
 export { CITIES, CITY_BY_ID, DUNGEONS, DUNGEON_BY_ID, LOCATION_BY_ID, LOCATIONS, WORLD_MAP_LOCATIONS, levelRangeText };
 
@@ -113,4 +113,43 @@ export function findPath(fromId: string, toId: string): PathInfo | null {
     path.unshift(cur);
   }
   return { path, seconds: seconds.get(toId) ?? 0 };
+}
+
+/** Локация-цель задания с оценкой пригодности и маршрутом от текущей позиции игрока. */
+export interface RankedQuestTarget {
+  loc: LocationDef;
+  route: PathInfo | null;
+  /** Уровень персонажа попадает в диапазон локации. */
+  suitable: boolean;
+  /** Персонаж уже находится в этой локации. */
+  here: boolean;
+}
+
+/**
+ * Локации выполнения задания, отсортированные для подсказки игроку:
+ * 1) подходящие по уровню — раньше неподходящих;
+ * 2) внутри группы — по времени маршрута от текущей локации (здесь — 0 секунд);
+ * 3) локации без маршрута — в конце;
+ * 4) при равенстве — исходный порядок (стабильная сортировка).
+ */
+export function rankQuestTargets(state: GameState, questId: string): RankedQuestTarget[] {
+  const ranked = questTargetLocations(questId).map((loc, index) => {
+    const route = findPath(state.locationId, loc.id);
+    return {
+      loc,
+      route,
+      suitable: levelInRange(state.character.level, loc.levelRange),
+      here: route !== null && route.seconds === 0,
+      index,
+    };
+  });
+  ranked.sort((a, b) => {
+    if (a.suitable !== b.suitable) return a.suitable ? -1 : 1;
+    if (a.route === null && b.route === null) return a.index - b.index;
+    if (a.route === null) return 1;
+    if (b.route === null) return -1;
+    if (a.route.seconds !== b.route.seconds) return a.route.seconds - b.route.seconds;
+    return a.index - b.index;
+  });
+  return ranked.map(({ loc, route, suitable, here }) => ({ loc, route, suitable, here }));
 }

@@ -9,10 +9,13 @@ import {
   healAtHealer,
   healerCost,
   questProgress,
+  questRewardOptions,
   recalcDerived,
   sellItem,
 } from '@urba/engine';
 import { playSound } from './sound';
+import { buildComparisonRows, itemEffectLines } from './statFormat';
+import './stats.css';
 
 interface Props {
   game: GameState;
@@ -64,19 +67,20 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
     setFlash('Задание принято');
   };
 
-  const handleComplete = (questId: string) => {
-    const res = completeQuest(game, questId);
+  const handleComplete = (questId: string, rewardChoice?: string) => {
+    const res = completeQuest(game, questId, rewardChoice);
     if (!res.ok) {
       setFlash(res.error ?? 'Не удалось завершить задание');
       return;
     }
     onChange(res.state);
     playSound('buy', sound);
+    const chosen = rewardChoice ? getItemDef(rewardChoice)?.name : undefined;
     if (res.leveledUp && res.leveledUp.length > 0) {
       playSound('levelup', sound);
-      setFlash(`Награда получена! Новый уровень: ${res.state.character.level}`);
+      setFlash(`Награда получена${chosen ? `: «${chosen}»` : ''}! Новый уровень: ${res.state.character.level}`);
     } else {
-      setFlash('Награда получена!');
+      setFlash(`Награда получена${chosen ? `: «${chosen}»` : ''}!`);
     }
   };
 
@@ -180,6 +184,11 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
                   const item = getItemDef(itemId);
                   if (!item) return null;
                   const canBuy = game.gold >= item.price;
+                  // Сравнение доступно до покупки и ничего не списывает: только расчёт по копии экипировки.
+                  const compareRows = buildComparisonRows(game, item);
+                  const effects = itemEffectLines(item);
+                  const equippable =
+                    Boolean(item.slot) && item.kind !== 'consumable' && item.kind !== 'quest';
                   return (
                     <div key={itemId} className="npc-row">
                       <div className="npc-row-info">
@@ -187,6 +196,33 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
                         <div className="npc-row-desc">{item.description}</div>
                         {item.requirements?.level && (
                           <div className="npc-row-req">Требует уровень {item.requirements.level}</div>
+                        )}
+                        {item.kind === 'consumable' && effects.length > 0 && (
+                          <div className="npc-compare npc-compare-effects" aria-label={`Эффект: ${item.name}`}>
+                            {effects.map((line) => (
+                              <span key={line} className="npc-effect">{line}</span>
+                            ))}
+                          </div>
+                        )}
+                        {equippable && (
+                          <div className="npc-compare" aria-label={`Изменения при экипировке: ${item.name}`}>
+                            <div className="npc-compare-title">Изменения при экипировке:</div>
+                            {compareRows.length > 0 ? (
+                              <div className="npc-compare-rows">
+                                {compareRows.map((row) => (
+                                  <span
+                                    key={row.label}
+                                    className={`npc-compare-row ${row.better > 0 ? 'better' : row.better < 0 ? 'worse' : ''}`}
+                                  >
+                                    <span className="npc-compare-label">{row.label}</span>{' '}
+                                    <span className="npc-compare-values">{row.cur} → {row.next}</span>
+                                  </span>
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="npc-compare-empty">Характеристики не изменятся.</div>
+                            )}
+                          </div>
                         )}
                       </div>
                       <div className="npc-row-buy">
@@ -245,6 +281,9 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
               npcQuests.map((def) => {
                 const qs = getQuestState(game, def.id);
                 const progress = qs ? questProgress(game, def.id) : 0;
+                const ready = Boolean(qs && qs.status !== 'rewarded' && progress >= def.count);
+                // Если основной предмет награды уже есть у героя — Мирон предлагает выбрать другой (URBA-05).
+                const rewardOptions = ready ? questRewardOptions(game, def.id) : [];
                 return (
                   <div key={def.id} className="quest-row">
                     <div className="quest-head">
@@ -256,7 +295,7 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
                         <span className={`tag ${qs.status === 'rewarded' ? 'tag-muted' : 'tag-quest'}`}>
                           {qs.status === 'rewarded'
                             ? 'Награда получена'
-                            : qs.status === 'completed'
+                            : ready
                               ? 'Готово к сдаче'
                               : `Прогресс: ${progress} / ${def.count}`}
                         </span>
@@ -271,6 +310,11 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
                     <div className="quest-rewards">
                       Награда: {def.rewards.exp} опыта, {def.rewards.gold} 🪙
                       {def.rewards.itemId && getItemDef(def.rewards.itemId) ? `, предмет «${getItemDef(def.rewards.itemId)!.name}»` : ''}
+                      {def.rewardAlternatives?.length
+                        ? ` (или на выбор — ${def.rewardAlternatives
+                            .map((a) => `«${getItemDef(a.itemId)?.name ?? a.itemId}»`)
+                            .join(', ')} — если основной предмет уже есть)`
+                        : ''}
                     </div>
                     <div className="quest-actions">
                       {!qs && (
@@ -278,12 +322,34 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
                           Взять задание
                         </button>
                       )}
-                      {qs && qs.status === 'completed' && (
+                      {ready && rewardOptions.length <= 1 && (
                         <button type="button" className="btn btn-primary" onClick={() => handleComplete(def.id)}>
                           Сдать задание
                         </button>
                       )}
-                      {qs && qs.status === 'active' && (
+                      {ready && rewardOptions.length > 1 && (
+                        <div className="quest-reward-choice">
+                          <div className="hint-text small">
+                            «{getItemDef(def.rewards.itemId ?? '')?.name ?? 'Основной предмет'}» уже есть у героя —
+                            выберите награду:
+                          </div>
+                          <div className="quest-reward-options">
+                            {rewardOptions.map((opt) => (
+                              <button
+                                key={opt.itemId}
+                                type="button"
+                                className={`btn btn-small ${opt.isMain ? 'btn-ghost' : 'btn-primary'}`}
+                                onClick={() => handleComplete(def.id, opt.isMain ? undefined : opt.itemId)}
+                              >
+                                {opt.isMain ? 'Ещё один' : 'Взять'} «{opt.name}»
+                                {opt.count > 1 ? ` ×${opt.count}` : ''}
+                                {opt.hint ? ` — ${opt.hint}` : ''}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {qs && qs.status !== 'rewarded' && !ready && (
                         <button type="button" className="btn btn-ghost" disabled>
                           Выполняется
                         </button>

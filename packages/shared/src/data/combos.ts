@@ -5,7 +5,7 @@ export const COMBOS: ComboDef[] = [
   {
     id: 'combo_burst',
     name: 'Серия очередей',
-    description: 'Три выстрела с нарастающим множителем урона: грудь → голова → ноги (1.0 / 0.6 / 0.4).',
+    description: 'Три выстрела с убывающим множителем урона: грудь → голова → ноги (1.0 / 0.6 / 0.4).',
     spiritCost: 4,
     steps: [
       { attackZone: 2, multiplier: 1 },
@@ -16,7 +16,8 @@ export const COMBOS: ComboDef[] = [
   {
     id: 'combo_rip',
     name: 'Разрывные очереди',
-    description: 'Два выстрела по животу и груди. При попадании вызывает кровотечение (4 урона за ход, 3 хода).',
+    description:
+      'Два выстрела по животу и груди. При попадании вызывает кровотечение (4 урона за ход, 3 хода). Второй выстрел — только если первый попал.',
     spiritCost: 5,
     steps: [
       { attackZone: 3, multiplier: 0.8, effectId: 'bleed', effectTurns: 3, effectValue: 4 },
@@ -26,7 +27,8 @@ export const COMBOS: ComboDef[] = [
   {
     id: 'combo_suppress',
     name: 'Подавляющий шквал',
-    description: 'Выстрел в голову, затем в грудь. При успешном первом попадании подавляет противника на 20% на 2 хода.',
+    description:
+      'Выстрел в голову, затем в грудь. При успешном первом попадании подавляет противника на 20% на 2 хода. Второй выстрел — только если первый попал.',
     spiritCost: 5,
     steps: [
       { attackZone: 1, multiplier: 0.9, effectId: 'weaken', effectTurns: 2, effectValue: 0.2 },

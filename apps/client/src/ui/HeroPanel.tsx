@@ -2,9 +2,19 @@
 // слоты снаряжения столбцами слева и справа (как в классических RPG). Наведение/фокус на слот
 // показывает плавающую подсказку: урон оружия, броня по зонам, бонусы, требования, качество.
 import { useState } from 'react';
-import { FACTIONS, PLAYER_SPRITE, SLOT_NAMES, ZONE_NAMES } from '@urba/shared';
+import { BALANCE, FACTIONS, PLAYER_SPRITE, SLOT_NAMES, ZONE_NAMES } from '@urba/shared';
 import type { EquipSlot, GameState, ItemDef } from '@urba/shared';
 import { expForLevel, recalcDerived, statName } from '@urba/engine';
+import {
+  STAT_KEYS,
+  equipmentStatBonus,
+  factionBonusLines,
+  formatChance,
+  formatDamageRange,
+  formatNumber,
+  formatPercentBonus,
+} from './statFormat';
+import './stats.css';
 
 /** Слоты слева и справа от героя. */
 const LEFT_SLOTS: EquipSlot[] = ['weapon', 'head', 'waist'];
@@ -55,7 +65,7 @@ function itemDetailLines(item: ItemDef): string[] {
     for (const [key, value] of Object.entries(item.bonuses)) {
       if (!value) continue;
       const label = BONUS_LABELS[key] ?? key;
-      const text = PERCENT_BONUSES.has(key) ? `${label} +${Math.round(value * 100)}%` : `${label} +${value}`;
+      const text = PERCENT_BONUSES.has(key) ? `${label} +${formatChance(value)}` : `${label} +${formatNumber(value)}`;
       lines.push(text);
     }
   }
@@ -106,6 +116,17 @@ export function HeroPanel({ game, onOpenInventory }: Props) {
   const expPercent = Math.min(100, Math.round((game.character.exp / expNeeded) * 100));
   const hpPercent = Math.max(0, Math.min(100, (game.character.hp / derived.maxHp) * 100));
   const spiritPercent = Math.max(0, Math.min(100, (game.character.spirit / derived.maxSpirit) * 100));
+  const factionLines = factionBonusLines(game.character.faction, derived);
+  // Бонусы, которые иначе «теряются» в краткой сводке: множитель урона Пепла и база крита Ржавых.
+  const damageBonusLine = factionLines.find((line) => line.startsWith('Базовый урон'));
+  const critBonusLine = factionLines.find((line) => line.startsWith('Крит '));
+  const baseCrit = Math.max(0, Math.min(BALANCE.combat.maxChance, derived.critChance - faction.critBonus));
+  const hpTitle = `Макс. здоровье ${derived.maxHp}${
+    faction.hpBonus !== 0 ? ` · бонус фракции «${faction.title}»: +${formatNumber(faction.hpBonus)}` : ''
+  }`;
+  const spiritTitle = `Макс. заряд ${derived.maxSpirit}${
+    faction.spiritBonus !== 0 ? ` · бонус фракции «${faction.title}»: +${formatNumber(faction.spiritBonus)}` : ''
+  }`;
 
   const showTip = (slot: EquipSlot, el: HTMLElement) => {
     if (!game.equipment[slot]) {
@@ -157,17 +178,32 @@ export function HeroPanel({ game, onOpenInventory }: Props) {
         <div className="hero-identity">
           <div className="hero-name-line">
             <span className="hero-name">{game.character.name}</span>
-            <span className="hero-faction">{faction.title} · уровень {game.character.level}</span>
+            <span
+              className="hero-faction"
+              title={[`${faction.title} · уровень ${game.character.level}`, ...factionLines].join('\n')}
+            >
+              {faction.title} · уровень {game.character.level}
+            </span>
+            {game.character.freePoints > 0 && (
+              <button
+                type="button"
+                className="hero-points"
+                onClick={onOpenInventory}
+                title="Открыть инвентарь и распределить свободные очки"
+              >
+                Свободных очков: <b>{game.character.freePoints}</b> · Распределить
+              </button>
+            )}
           </div>
           <div className="hero-vitals">
-            <div className="vital-row">
+            <div className="vital-row" title={hpTitle}>
               <span>Здоровье</span>
               <span className="stat-value">{game.character.hp} / {derived.maxHp}</span>
             </div>
             <div className="bar bar-hp">
               <div className="bar-fill" style={{ width: `${hpPercent}%` }} />
             </div>
-            <div className="vital-row">
+            <div className="vital-row" title={spiritTitle}>
               <span>Заряд</span>
               <span className="stat-value">{game.character.spirit} / {derived.maxSpirit}</span>
             </div>
@@ -196,14 +232,55 @@ export function HeroPanel({ game, onOpenInventory }: Props) {
       </div>
 
       <div className="hero-quickstats">
-        <div className="quickstat"><span>Урон</span><b>{derived.minDamage}–{derived.maxDamage}</b></div>
-        <div className="quickstat"><span>Крит</span><b>{Math.round(derived.critChance * 100)}%</b></div>
-        <div className="quickstat"><span>Уклонение</span><b>{Math.round(derived.dodgeChance * 100)}%</b></div>
-        <div className="quickstat"><span>Парирование</span><b>{Math.round(derived.parryChance * 100)}%</b></div>
-        <div className="quickstat"><span>Сила</span><b>{game.character.stats.strength}</b></div>
-        <div className="quickstat"><span>Ловкость</span><b>{game.character.stats.dexterity}</b></div>
-        <div className="quickstat"><span>Интуиция</span><b>{game.character.stats.intuition}</b></div>
-        <div className="quickstat"><span>Интеллект</span><b>{game.character.stats.intelligence}</b></div>
+        <div
+          className="quickstat"
+          title={damageBonusLine ?? 'Базовый урон с учётом оружия и силы (до защиты и округления)'}
+        >
+          <span>
+            Урон
+            {faction.damageMultiplier !== 1 && (
+              <i className="quickstat-tag" title={damageBonusLine}>
+                ×{formatNumber(faction.damageMultiplier)} · {formatPercentBonus(faction.damageMultiplier - 1)}
+              </i>
+            )}
+          </span>
+          <b>{formatDamageRange(derived.minDamage, derived.maxDamage)}</b>
+        </div>
+        <div className="quickstat" title={critBonusLine ?? 'Шанс критического удара'}>
+          <span>
+            Крит
+            {critBonusLine && (
+              <i className="quickstat-tag" title={critBonusLine}>
+                база {formatChance(baseCrit)}
+              </i>
+            )}
+          </span>
+          <b>{formatChance(derived.critChance)}</b>
+        </div>
+        <div className="quickstat"><span>Уклонение</span><b>{formatChance(derived.dodgeChance)}</b></div>
+        <div className="quickstat"><span>Парирование</span><b>{formatChance(derived.parryChance)}</b></div>
+        {STAT_KEYS.map((key) => {
+          const base = game.character.stats[key];
+          const bonus = equipmentStatBonus(game.character.stats, game.equipment, key);
+          return (
+            <div
+              key={key}
+              className="quickstat"
+              title={`база ${base}, экипировка ${bonus >= 0 ? '+' : ''}${bonus}`}
+            >
+              <span>{statName(key)}</span>
+              <b>
+                {base}
+                {bonus !== 0 && (
+                  <span className="hero-stat-bonus">
+                    {' '}
+                    {bonus > 0 ? '+' : '−'} {Math.abs(bonus)}
+                  </span>
+                )}
+              </b>
+            </div>
+          );
+        })}
       </div>
 
       <button type="button" className="btn btn-primary btn-wide hero-inv-btn" onClick={onOpenInventory}>
