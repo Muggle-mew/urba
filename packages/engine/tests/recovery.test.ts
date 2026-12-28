@@ -50,6 +50,46 @@ describe('восстановление здоровья по времени', ()
   });
 });
 
+describe('восстановление при разном максимуме HP на одном уровне', () => {
+  const start = 1000;
+  const armed = createInitialState('ark', 'Страж', 0, start);
+  const unarmed = { ...armed, equipment: { ...armed.equipment } };
+  delete unarmed.equipment.weapon; // Ржавый пистолет даёт +1 к силе.
+  const lowerMax = recalcDerived(unarmed.character, unarmed.equipment).maxHp;
+  const higherMax = recalcDerived(armed.character, armed.equipment).maxHp;
+
+  function hpAfter(hero: GameState, hp: number, elapsedMs: number): number {
+    const state = { ...hero, character: { ...hero.character, hp } };
+    return applyRecovery(state, start + elapsedMs).character.hp;
+  }
+
+  it('с нуля оба получают 1 HP каждые 5 секунд, но больший запас заполняется позже', () => {
+    expect(armed.character.level).toBe(unarmed.character.level);
+    expect(higherMax).toBeGreaterThan(lowerMax);
+    for (const hero of [unarmed, armed]) {
+      expect(hpAfter(hero, 0, 4999)).toBe(0);
+      expect(hpAfter(hero, 0, 5000)).toBe(1);
+      expect(hpAfter(hero, 0, 10000)).toBe(2);
+    }
+
+    const earlier = lowerMax * 5000;
+    const later = higherMax * 5000;
+    expect(hpAfter(unarmed, 0, earlier - 1)).toBe(lowerMax - 1);
+    expect(hpAfter(unarmed, 0, earlier)).toBe(lowerMax);
+    expect(hpAfter(armed, 0, earlier)).toBe(lowerMax);
+    expect(hpAfter(armed, 0, later - 1)).toBe(higherMax - 1);
+    expect(hpAfter(armed, 0, later)).toBe(higherMax);
+  });
+
+  it('при нехватке 10 HP оба полностью восстанавливаются за 50 секунд', () => {
+    for (const hero of [unarmed, armed]) {
+      const { maxHp } = recalcDerived(hero.character, hero.equipment);
+      expect(hpAfter(hero, maxHp - 10, 49999)).toBe(maxHp - 1);
+      expect(hpAfter(hero, maxHp - 10, 50000)).toBe(maxHp);
+    }
+  });
+});
+
 describe('медик (бывш. целитель)', () => {
   it('нормальный: стоимость лечения зависит от уровня персонажа', () => {
     const state = createInitialState('ark', 'Страж', 0);
