@@ -1,0 +1,3586 @@
+:root {
+  --bg: #0b0d12;
+  --bg-2: #12151d;
+  --panel: #171b26;
+  --panel-2: #1e2331;
+  --border: #313a4f;
+  --border-soft: #262d3d;
+  --text: #e8e3d5;
+  --text-dim: #9aa0ad;
+  --gold: #f0c040;
+  --hp: #e05555;
+  --spirit: #5f8fe0;
+  --heal: #5fc96b;
+  --crit: #f0c040;
+  --effect: #b07ff0;
+  --accent: #f0d27a;
+  font-family: 'Segoe UI', 'PT Sans', system-ui, -apple-system, sans-serif;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  min-height: 100vh;
+}
+
+body {
+  background:
+    radial-gradient(circle at 15% 0%, rgba(90, 70, 160, 0.18), transparent 45%),
+    radial-gradient(circle at 90% 10%, rgba(160, 90, 40, 0.14), transparent 40%),
+    var(--bg);
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+.muted {
+  color: var(--text-dim);
+  font-weight: 400;
+}
+
+/* ---------- Кнопки ---------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(240, 210, 122, 0.12);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: linear-gradient(180deg, #c9a54a 0%, #8f6f28 100%);
+  border-color: #e2c36c;
+  color: #1a1408;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.btn-primary:hover:not(:disabled) {
+  box-shadow: 0 0 18px rgba(240, 200, 90, 0.35);
+}
+
+.btn-danger {
+  background: linear-gradient(180deg, #a53d3d 0%, #6f2222 100%);
+  border-color: #d06a6a;
+  color: #ffecec;
+}
+
+.btn-danger:hover:not(:disabled) {
+  box-shadow: 0 0 18px rgba(224, 85, 85, 0.35);
+}
+
+.btn-ghost {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.btn-small {
+  padding: 6px 11px;
+  font-size: 13px;
+}
+
+.btn-big {
+  padding: 13px 30px;
+  font-size: 17px;
+}
+
+.btn-wide {
+  width: 100%;
+}
+
+.btn-round {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 18px;
+  line-height: 1;
+}
+
+.btn:focus-visible,
+.zone-btn:focus-visible,
+.combo-card:focus-visible,
+.faction-card:focus-visible,
+.inv-cell:focus-visible,
+.slot-card:focus-visible,
+.text-input:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+/* ---------- Шапка / лого ---------- */
+
+.top-bar,
+.create-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 24px;
+}
+
+.top-bar {
+  border-bottom: 1px solid var(--border-soft);
+  background: rgba(10, 12, 18, 0.7);
+  backdrop-filter: blur(6px);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.top-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.logo {
+  font-family: Georgia, serif;
+  font-size: 21px;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+  color: var(--gold);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.logo-mark {
+  color: var(--accent);
+  text-shadow: 0 0 12px var(--accent);
+}
+
+.logo-sub {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+  font-weight: 400;
+  text-transform: uppercase;
+}
+
+.gold-badge {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(240, 192, 64, 0.45);
+  background: rgba(240, 192, 64, 0.1);
+  color: var(--gold);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ---------- Баннеры и модалки ---------- */
+
+.banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 24px 0;
+  padding: 10px 16px;
+  border-radius: 8px;
+  border: 1px solid rgba(240, 192, 64, 0.5);
+  background: rgba(240, 192, 64, 0.12);
+  color: #fbe8b0;
+  font-weight: 600;
+  animation: banner-in 0.3s ease;
+}
+
+.banner.small {
+  margin: 10px 0 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.banner-error {
+  border-color: rgba(224, 85, 85, 0.6);
+  background: rgba(224, 85, 85, 0.15);
+  color: #ffc7c7;
+}
+
+.banner-close {
+  background: none;
+  border: none;
+  font-size: 20px;
+  cursor: pointer;
+  color: inherit;
+  padding: 0 4px;
+}
+
+@keyframes banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(4, 5, 9, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 50;
+  animation: fade-in 0.2s ease;
+}
+
+.modal-card {
+  width: min(520px, 100%);
+  background: linear-gradient(180deg, #202635 0%, #161a25 100%);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 26px 28px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(240, 210, 122, 0.08) inset;
+  animation: modal-in 0.25s ease;
+}
+
+.modal-card h2 {
+  font-size: 24px;
+  color: var(--accent);
+  margin-bottom: 10px;
+}
+
+.modal-card p {
+  margin: 6px 0;
+  color: var(--text-dim);
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* ---------- Создание персонажа ---------- */
+
+.create-screen {
+  position: relative;
+  min-height: 100vh;
+  overflow: hidden;
+}
+
+.create-bg-glow {
+  position: absolute;
+  inset: 0;
+  filter: blur(10px);
+  pointer-events: none;
+  transition: background 0.35s ease;
+}
+
+.create-head {
+  position: relative;
+  z-index: 1;
+}
+
+.create-body {
+  position: relative;
+  z-index: 1;
+  max-width: 1060px;
+  margin: 0 auto;
+  padding: 10px 24px 48px;
+}
+
+.create-title {
+  font-size: clamp(28px, 4vw, 40px);
+  color: var(--accent);
+  margin-bottom: 8px;
+  text-shadow: 0 0 24px rgba(240, 210, 122, 0.25);
+}
+
+.create-lead {
+  max-width: 720px;
+  color: var(--text-dim);
+  margin: 0 0 22px;
+}
+
+.faction-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+.faction-card {
+  text-align: left;
+  background: rgba(20, 24, 34, 0.82);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 18px;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.faction-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--card-accent);
+}
+
+.faction-card.active {
+  border-color: var(--card-accent);
+  background: rgba(30, 34, 48, 0.95);
+  box-shadow: 0 0 0 1px var(--card-accent), 0 10px 30px rgba(0, 0, 0, 0.45), 0 0 26px color-mix(in srgb, var(--card-accent) 30%, transparent);
+}
+
+.faction-emblem {
+  font-size: 30px;
+  color: var(--card-accent);
+  margin-bottom: 6px;
+  text-shadow: 0 0 14px var(--card-accent);
+}
+
+.faction-name {
+  font-family: Georgia, serif;
+  font-size: 21px;
+  font-weight: 700;
+  margin-bottom: 6px;
+  color: var(--card-accent);
+}
+
+.faction-desc {
+  font-size: 13.5px;
+  color: var(--text-dim);
+}
+
+.create-row {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  gap: 24px;
+  align-items: start;
+  margin-top: 24px;
+  background: rgba(18, 21, 30, 0.78);
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  padding: 20px;
+}
+
+.field-label {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.avatar-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.avatar-view {
+  width: 76px;
+  height: 76px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 44px;
+  background: radial-gradient(circle at 50% 35%, rgba(240, 210, 122, 0.18), rgba(20, 24, 34, 0.9) 70%);
+  border: 1px solid var(--accent);
+  border-radius: 14px;
+  box-shadow: 0 0 20px rgba(240, 210, 122, 0.15) inset;
+}
+
+.arrow-btn {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 17px;
+}
+
+.avatar-dots {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+  justify-content: center;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--border);
+}
+
+.dot.active {
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+}
+
+.name-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.text-input {
+  flex: 1;
+  min-width: 180px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #0e1118;
+  font-size: 16px;
+}
+
+.text-input::placeholder {
+  color: #5a6070;
+}
+
+.hint-text {
+  color: var(--text-dim);
+  font-size: 13px;
+  margin-top: 8px;
+}
+
+.hint-text.small {
+  font-size: 12.5px;
+}
+
+.create-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 22px;
+  flex-wrap: wrap;
+}
+
+/* ---------- Игровой экран ---------- */
+
+.game-shell {
+  min-height: 100vh;
+}
+
+.location-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 20px;
+  padding: 20px 24px 40px;
+  max-width: 1320px;
+  margin: 0 auto;
+  align-items: start;
+}
+
+.location-hero {
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  padding: 34px 34px 26px;
+  min-height: 560px;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45), inset 0 0 120px rgba(0, 0, 0, 0.45);
+  background-size: cover;
+}
+
+.location-hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(8, 10, 14, 0.15) 0%, rgba(8, 10, 14, 0.55) 60%, rgba(8, 10, 14, 0.9) 100%);
+  pointer-events: none;
+}
+
+.location-hero-inner {
+  position: relative;
+  z-index: 1;
+}
+
+.location-kicker {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+
+.location-title {
+  font-size: clamp(30px, 4vw, 46px);
+  color: #fff6df;
+  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.8);
+  margin-bottom: 10px;
+}
+
+.location-desc {
+  max-width: 700px;
+  color: #d6d3c8;
+  font-size: 15.5px;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+}
+
+.location-enemies {
+  margin-top: 34px;
+}
+
+.section-title {
+  font-family: Georgia, serif;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--accent);
+  margin: 0 0 10px;
+  letter-spacing: 0.02em;
+}
+
+.section-title.small {
+  font-size: 14px;
+  font-family: inherit;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--text-dim);
+}
+
+.section-title.mt {
+  margin-top: 18px;
+}
+
+.enemy-cards {
+  display: grid;
+  gap: 12px;
+}
+
+.enemy-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  background: rgba(14, 17, 24, 0.82);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  backdrop-filter: blur(4px);
+}
+
+.enemy-icon {
+  font-size: 34px;
+  line-height: 1;
+  flex: 0 0 auto;
+}
+
+.enemy-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.enemy-name {
+  font-weight: 700;
+  font-size: 16px;
+  color: #f4e9cf;
+}
+
+.enemy-level {
+  color: var(--text-dim);
+  font-weight: 400;
+  font-size: 13px;
+  margin-left: 6px;
+}
+
+.enemy-desc {
+  color: var(--text-dim);
+  font-size: 13.5px;
+  margin: 4px 0 8px;
+}
+
+.enemy-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tag {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+
+.tag-aggressive {
+  background: rgba(224, 85, 85, 0.16);
+  border-color: rgba(224, 85, 85, 0.5);
+  color: #ff9c9c;
+}
+
+.tag-defensive {
+  background: rgba(95, 143, 224, 0.16);
+  border-color: rgba(95, 143, 224, 0.5);
+  color: #a9c4ff;
+}
+
+.tag-tactical {
+  background: rgba(176, 127, 240, 0.16);
+  border-color: rgba(176, 127, 240, 0.5);
+  color: #d3b6ff;
+}
+
+.tag-muted {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: var(--border-soft);
+  color: var(--text-dim);
+}
+
+.neighbors-info {
+  margin-top: 22px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.side-panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  position: sticky;
+  top: 74px;
+}
+
+.hero-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.hero-avatar {
+  width: 54px;
+  height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30px;
+  border-radius: 12px;
+  border: 1px solid var(--accent);
+  background: rgba(240, 210, 122, 0.08);
+}
+
+.hero-name {
+  font-family: Georgia, serif;
+  font-size: 19px;
+  font-weight: 700;
+  color: #f6ecd4;
+}
+
+.hero-faction {
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+.stat-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stat-line {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--text-dim);
+  margin-top: 6px;
+}
+
+.stat-value {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.bar {
+  position: relative;
+  height: 9px;
+  border-radius: 999px;
+  background: #0d1017;
+  border: 1px solid var(--border-soft);
+  overflow: hidden;
+}
+
+.bar.big {
+  height: 18px;
+}
+
+.bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.45s ease;
+}
+
+.bar-hp .bar-fill {
+  background: linear-gradient(90deg, #8f2c2c, var(--hp));
+}
+
+.bar-spirit .bar-fill {
+  background: linear-gradient(90deg, #274b8f, var(--spirit));
+}
+
+.bar-exp .bar-fill {
+  background: linear-gradient(90deg, #a58429, var(--gold));
+}
+
+.bar-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.stat-cell {
+  background: var(--panel-2);
+  border: 1px solid var(--border-soft);
+  border-radius: 9px;
+  padding: 8px 10px;
+}
+
+.stat-k {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+}
+
+.stat-v {
+  font-size: 16px;
+  font-weight: 700;
+  color: #f2e7cb;
+}
+
+.armor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.armor-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13.5px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.armor-val {
+  font-weight: 700;
+  color: #bcd0ff;
+}
+
+/* ---------- Бой ---------- */
+
+.battle-screen {
+  min-height: 100vh;
+}
+
+.battle-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr) minmax(0, 0.9fr);
+  gap: 16px;
+  padding: 18px 24px 40px;
+  max-width: 1440px;
+  margin: 0 auto;
+  align-items: start;
+}
+
+.battle-arena {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fighter-card {
+  background: linear-gradient(180deg, #1d2231 0%, #141824 100%);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+}
+
+.fighter-card.enemy {
+  border-color: rgba(224, 85, 85, 0.45);
+  background: linear-gradient(180deg, #261820 0%, #171017 100%);
+}
+
+.fighter-card.hit-shake {
+  animation: shake 0.42s ease;
+}
+
+@keyframes shake {
+  0% { transform: translateX(0); }
+  20% { transform: translateX(-7px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(3px); }
+  100% { transform: translateX(0); }
+}
+
+.fighter-avatar {
+  font-size: 52px;
+  line-height: 1;
+  text-align: center;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.6));
+}
+
+.fighter-name {
+  font-family: Georgia, serif;
+  font-size: 20px;
+  font-weight: 700;
+  color: #f7ecd2;
+  text-align: center;
+}
+
+.fighter-sub {
+  font-size: 13px;
+  color: var(--text-dim);
+  text-align: center;
+}
+
+.fighter-sub.small {
+  font-size: 12px;
+}
+
+.vs-mark {
+  text-align: center;
+  font-size: 24px;
+  color: var(--gold);
+  text-shadow: 0 0 16px rgba(240, 192, 64, 0.5);
+}
+
+.effects-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 24px;
+  justify-content: center;
+}
+
+.effect-chip {
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--effect);
+  background: rgba(176, 127, 240, 0.14);
+  color: #dcc7ff;
+  font-weight: 600;
+}
+
+.effect-dot {
+  border-color: var(--damage);
+  background: rgba(224, 85, 85, 0.16);
+  color: #ffb3b3;
+}
+
+.effect-buff {
+  border-color: var(--spirit);
+  background: rgba(95, 143, 224, 0.16);
+  color: #b7cdff;
+}
+
+.effect-hot {
+  border-color: var(--heal);
+  background: rgba(95, 201, 107, 0.16);
+  color: #b6f0bf;
+}
+
+.battle-panel,
+.battle-log-panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+}
+
+.zone-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.zone-btn {
+  padding: 10px 4px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13.5px;
+  transition: all 0.15s ease;
+}
+
+.zone-btn.attack.selected {
+  background: linear-gradient(180deg, #a53d3d 0%, #6f2222 100%);
+  border-color: #ff9c9c;
+  color: #fff;
+  box-shadow: 0 0 14px rgba(224, 85, 85, 0.45);
+}
+
+.zone-btn.defense.selected {
+  background: linear-gradient(180deg, #2f5fa8 0%, #1d3f73 100%);
+  border-color: #a9c4ff;
+  color: #fff;
+  box-shadow: 0 0 14px rgba(95, 143, 224, 0.45);
+}
+
+.zone-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.zone-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.combo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.combo-card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 10px;
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--border-soft);
+  background: var(--panel-2);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.combo-card:hover:not(:disabled) {
+  border-color: var(--effect);
+}
+
+.combo-card.active {
+  border-color: var(--effect);
+  background: rgba(176, 127, 240, 0.16);
+  box-shadow: 0 0 14px rgba(176, 127, 240, 0.3);
+}
+
+.combo-card.combo-special .combo-name {
+  color: #f0c040;
+}
+
+.combo-card.unaffordable {
+  opacity: 0.55;
+}
+
+.combo-name {
+  font-weight: 700;
+  color: #e9defc;
+  font-size: 14px;
+}
+
+.combo-cost {
+  font-size: 12px;
+  color: var(--spirit);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.combo-desc {
+  grid-column: 1 / -1;
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+.battle-log {
+  height: 430px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 4px 2px;
+  scroll-behavior: smooth;
+}
+
+.log-entry {
+  display: flex;
+  gap: 8px;
+  font-size: 13px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.025);
+  border-left: 3px solid var(--border);
+}
+
+.log-turn {
+  flex: 0 0 auto;
+  min-width: 20px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-dim);
+  text-align: center;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 5px;
+  height: fit-content;
+  padding: 1px 4px;
+}
+
+.tone-normal {
+  border-left-color: #8a93a6;
+}
+
+.tone-damage {
+  border-left-color: var(--damage);
+  color: #ffc4c4;
+}
+
+.tone-crit {
+  border-left-color: var(--crit);
+  color: #ffe38f;
+  background: rgba(240, 192, 64, 0.08);
+}
+
+.tone-heal {
+  border-left-color: var(--heal);
+  color: #b6f0bf;
+}
+
+.tone-effect {
+  border-left-color: var(--effect);
+  color: #dcc7ff;
+}
+
+.tone-system {
+  border-left-color: var(--gold);
+  color: #f6e6b8;
+  font-weight: 600;
+}
+
+.result-card {
+  text-align: center;
+}
+
+.result-victory {
+  border-color: rgba(240, 192, 64, 0.6);
+}
+
+.result-defeat {
+  border-color: rgba(224, 85, 85, 0.6);
+}
+
+.result-title {
+  font-size: 30px;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+
+.result-list {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #f0e6cc;
+}
+
+.result-levelup {
+  color: var(--crit);
+  font-weight: 700;
+}
+
+.result-card .modal-actions {
+  justify-content: center;
+}
+
+/* ---------- Инвентарь ---------- */
+
+.inventory-layout {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 16px;
+  padding: 18px 24px 40px;
+  max-width: 1440px;
+  margin: 0 auto;
+  align-items: start;
+}
+
+.inv-col {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.char-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.char-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  padding: 5px 8px 5px 12px;
+}
+
+.char-label {
+  flex: 1;
+  font-size: 14px;
+}
+
+.char-value {
+  font-weight: 700;
+  font-size: 16px;
+  min-width: 28px;
+  text-align: right;
+}
+
+.slot-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.slot-card {
+  text-align: left;
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  gap: 2px 10px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--border-soft);
+  background: var(--panel-2);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.slot-card:hover {
+  border-color: var(--accent);
+}
+
+.slot-card.selected {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold), 0 0 14px rgba(240, 192, 64, 0.2);
+}
+
+.slot-card.empty {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.slot-name {
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--text-dim);
+  font-weight: 600;
+  grid-row: span 2;
+  align-self: center;
+}
+
+.slot-item {
+  font-weight: 700;
+  font-size: 14px;
+  color: #f0e6cc;
+}
+
+.slot-meta {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.slot-empty {
+  font-size: 13px;
+  color: var(--text-dim);
+  font-style: italic;
+  grid-row: span 2;
+  align-self: center;
+}
+
+.inv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 8px;
+}
+
+.inv-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 11px 6px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft);
+  background: var(--panel-2);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  min-height: 86px;
+}
+
+.inv-cell:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.inv-cell.selected {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold), 0 0 14px rgba(240, 192, 64, 0.22);
+}
+
+.inv-icon {
+  font-size: 25px;
+  line-height: 1;
+}
+
+.inv-name {
+  font-size: 12px;
+  text-align: center;
+  line-height: 1.25;
+  color: #e9e1cd;
+}
+
+.inv-tag {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--effect);
+}
+
+.detail-card {
+  background: var(--panel-2);
+  border: 1px solid var(--border-soft);
+  border-radius: 11px;
+  padding: 14px;
+}
+
+.detail-head {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.detail-icon {
+  font-size: 34px;
+}
+
+.detail-name {
+  font-family: Georgia, serif;
+  font-size: 19px;
+  font-weight: 700;
+  color: #f7ecd2;
+}
+
+.detail-sub {
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+.detail-desc {
+  color: var(--text-dim);
+  font-size: 13.5px;
+  margin: 10px 0;
+}
+
+.detail-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13.5px;
+}
+
+.detail-stats > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 0;
+  border-bottom: 1px dashed var(--border-soft);
+}
+
+.detail-stats span {
+  color: var(--text-dim);
+}
+
+.req-box {
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--text-dim);
+  background: rgba(255, 255, 255, 0.035);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.req-box.req-bad {
+  color: #ffb3b3;
+  background: rgba(224, 85, 85, 0.12);
+}
+
+.req-reason {
+  margin-top: 4px;
+  font-weight: 700;
+}
+
+.compare-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.compare-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.compare-row.better {
+  color: #9be3a5;
+  background: rgba(95, 201, 107, 0.1);
+}
+
+.compare-row.worse {
+  color: #ff9c9c;
+  background: rgba(224, 85, 85, 0.1);
+}
+
+.detail-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ability-mini-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ability-mini {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  padding: 3px 6px;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 6px;
+}
+
+/* ---------- Адаптивность ---------- */
+
+@media (max-width: 1180px) {
+  .battle-layout {
+    grid-template-columns: 1fr 1fr;
+  }
+  .battle-log-panel {
+    grid-column: 1 / -1;
+  }
+  .battle-log {
+    height: 260px;
+  }
+  .inventory-layout {
+    grid-template-columns: 280px 1fr;
+  }
+  .detail-col {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 900px) {
+  .location-layout {
+    grid-template-columns: 1fr;
+  }
+  .side-panel {
+    position: static;
+  }
+  .faction-grid {
+    grid-template-columns: 1fr;
+  }
+  .create-row {
+    grid-template-columns: 1fr;
+  }
+  .battle-layout {
+    grid-template-columns: 1fr;
+  }
+  .inventory-layout {
+    grid-template-columns: 1fr;
+  }
+  .top-bar {
+    padding: 12px 16px;
+  }
+  .location-layout,
+  .battle-layout,
+  .inventory-layout {
+    padding: 14px 14px 32px;
+  }
+}
+
+@media (max-width: 560px) {
+  .logo-sub {
+    display: none;
+  }
+  .enemy-card {
+    flex-wrap: wrap;
+  }
+  .zone-btn {
+    font-size: 12px;
+    padding: 9px 2px;
+  }
+  .battle-panel,
+  .battle-log-panel,
+  .inv-col,
+  .side-panel {
+    padding: 13px;
+  }
+}
+
+/* ---------- Этап 3: NPC, задания, перемещение ---------- */
+
+.banner-travel {
+  flex-wrap: wrap;
+  background: rgba(95, 143, 224, 0.14);
+  border-bottom: 1px solid rgba(95, 143, 224, 0.4);
+  color: #cfe0ff;
+}
+
+.travel-bar {
+  flex-basis: 100%;
+  height: 5px;
+  border-radius: 4px;
+  background: rgba(207, 224, 255, 0.15);
+  overflow: hidden;
+}
+
+.travel-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #5f8fe0, #9fc2ff);
+  transition: width 0.9s linear;
+}
+
+.location-npcs,
+.location-travel {
+  margin-top: 22px;
+}
+
+.npc-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.npc-card-inline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 13px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: rgba(15, 19, 28, 0.55);
+}
+
+.npc-icon {
+  font-size: 26px;
+  line-height: 1;
+}
+
+.npc-inline-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.npc-inline-name {
+  font-weight: 700;
+}
+
+.npc-inline-role {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.travel-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.travel-btn {
+  justify-content: space-between;
+  min-width: 180px;
+  gap: 12px;
+}
+
+.travel-btn-time {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.quest-panel {
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-soft);
+}
+
+.quest-line-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+  font-size: 13px;
+}
+
+.quest-line-title {
+  color: var(--text);
+}
+
+.quest-line-status {
+  color: var(--gold);
+  white-space: nowrap;
+}
+
+.npc-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 22px 24px 44px;
+}
+
+.npc-card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: linear-gradient(160deg, var(--panel) 0%, var(--bg-2) 100%);
+}
+
+.npc-portrait {
+  font-size: 54px;
+  line-height: 1;
+  width: 84px;
+  height: 84px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(240, 210, 122, 0.25), rgba(0, 0, 0, 0.25));
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.npc-meta {
+  min-width: 0;
+}
+
+.npc-name {
+  font-size: 24px;
+}
+
+.npc-role {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: 2px 0 8px;
+}
+
+.npc-greeting {
+  margin: 0;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+
+.npc-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.npc-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.npc-panel {
+  padding: 16px 18px;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.npc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.npc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 11px;
+  border: 1px solid var(--border-soft);
+  border-radius: 9px;
+  background: rgba(15, 19, 28, 0.4);
+}
+
+.npc-row-info {
+  min-width: 0;
+}
+
+.npc-row-name {
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.npc-row-desc {
+  font-size: 12px;
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+
+.npc-row-req {
+  font-size: 12px;
+  color: var(--gold);
+}
+
+.npc-row-buy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.price-tag {
+  color: var(--gold);
+  font-weight: 700;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.quest-row {
+  padding: 13px 14px;
+  margin-top: 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: rgba(15, 19, 28, 0.35);
+}
+
+.quest-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.quest-title {
+  font-size: 17px;
+  margin-right: 4px;
+}
+
+.quest-desc {
+  margin: 8px 0 6px;
+  font-size: 14px;
+}
+
+.quest-line {
+  margin: 4px 0;
+  font-size: 13px;
+  color: var(--text-dim);
+  font-style: italic;
+  line-height: 1.45;
+}
+
+.quest-rewards {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--gold);
+}
+
+.quest-actions {
+  margin-top: 10px;
+  display: flex;
+  gap: 8px;
+}
+
+.tag-quest {
+  background: rgba(240, 192, 64, 0.16);
+  color: var(--gold);
+  border: 1px solid rgba(240, 192, 64, 0.35);
+}
+
+@media (max-width: 820px) {
+  .npc-columns {
+    grid-template-columns: 1fr;
+  }
+  .npc-card {
+    flex-direction: column;
+    text-align: center;
+  }
+}
+
+/* ---------- Этап 4: подземелье ---------- */
+
+.location-dungeon {
+  margin-top: 22px;
+  padding: 14px 16px;
+  border: 1px solid rgba(224, 85, 85, 0.35);
+  border-radius: 12px;
+  background: rgba(40, 16, 16, 0.35);
+}
+
+.location-dungeon .btn {
+  margin-top: 8px;
+}
+
+.dungeon-floor-badge {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.banner-dungeon {
+  background: rgba(176, 127, 240, 0.12);
+  border-bottom: 1px solid rgba(176, 127, 240, 0.35);
+  color: #e3d4ff;
+}
+
+.dungeon-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 18px;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 20px 24px 44px;
+  align-items: start;
+}
+
+.dungeon-map {
+  grid-column: 1 / -1;
+  padding: 16px 18px;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.dungeon-rooms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.dungeon-room {
+  position: relative;
+  flex: 1 1 130px;
+  min-width: 110px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  background: rgba(15, 19, 28, 0.45);
+  opacity: 0.82;
+}
+
+.dungeon-room.current {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(240, 210, 122, 0.18);
+  background: rgba(240, 210, 122, 0.07);
+  opacity: 1;
+}
+
+.dungeon-room.done {
+  opacity: 0.5;
+}
+
+.dungeon-room-icon {
+  font-size: 26px;
+  line-height: 1;
+}
+
+.dungeon-room-label {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.dungeon-room-check {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  color: var(--heal);
+  font-weight: 700;
+}
+
+.dungeon-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.dungeon-room-card {
+  padding: 20px 22px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: linear-gradient(160deg, var(--panel) 0%, var(--bg-2) 100%);
+}
+
+.dungeon-room-head {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.dungeon-room-big-icon {
+  font-size: 44px;
+  line-height: 1;
+  width: 78px;
+  height: 78px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: radial-gradient(circle at 35% 30%, rgba(240, 210, 122, 0.2), rgba(0, 0, 0, 0.25));
+  flex-shrink: 0;
+}
+
+.dungeon-room-title {
+  font-size: 24px;
+  margin: 2px 0 6px;
+}
+
+.dungeon-room-desc {
+  margin: 0;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+
+.dungeon-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.dungeon-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (max-width: 820px) {
+  .dungeon-layout {
+    grid-template-columns: 1fr;
+  }
+  .dungeon-room {
+    flex-basis: 90px;
+  }
+}
+
+/* =====================================================================
+   Этап A: InteractiveScene, карта мира, города, mobile-first
+   ===================================================================== */
+
+.loading-screen {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--text-dim);
+  background: #0a0c11;
+}
+.loading-mark {
+  font-size: 36px;
+  color: var(--accent, #f0d27a);
+}
+
+/* ---------- InteractiveScene ---------- */
+
+.interactive-scene {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid var(--border-soft);
+  background-size: cover;
+  background-position: center;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.map-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.scene-sprite {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  aspect-ratio: 1 / 1;
+  min-width: 44px;
+  min-height: 44px;
+  max-width: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(10, 12, 16, 0.78);
+  color: var(--text, #e8e4da);
+  cursor: pointer;
+  z-index: 1;
+  overflow: hidden;
+  transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+.scene-sprite:hover,
+.scene-sprite:focus-visible {
+  border-color: var(--accent, #f0d27a);
+  box-shadow: 0 0 0 2px rgba(240, 210, 122, 0.25);
+  transform: translate(-50%, -50%) scale(1.04);
+  outline: none;
+}
+.scene-sprite.active {
+  border-color: var(--accent, #f0d27a);
+  box-shadow: 0 0 0 2px rgba(240, 210, 122, 0.45);
+}
+.scene-sprite:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.scene-sprite.has-image {
+  background: transparent;
+  border-color: transparent;
+  padding: 0;
+}
+.scene-sprite-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+}
+.scene-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: 10px;
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: pre-line;
+  overflow: hidden;
+}
+.scene-placeholder-label {
+  font-weight: 600;
+  word-break: break-word;
+}
+.scene-placeholder-id {
+  font-size: 9px;
+  opacity: 0.55;
+  word-break: break-all;
+}
+.scene-tone-city .scene-placeholder {
+  background: linear-gradient(145deg, rgba(240, 190, 90, 0.42), rgba(120, 80, 30, 0.5));
+  color: #ffeecb;
+}
+.scene-tone-wild .scene-placeholder {
+  background: linear-gradient(145deg, rgba(90, 180, 170, 0.38), rgba(30, 80, 80, 0.5));
+  color: #d6fff8;
+}
+.scene-tone-inner .scene-placeholder,
+.scene-tone-ruins .scene-placeholder {
+  background: linear-gradient(145deg, rgba(170, 120, 230, 0.4), rgba(80, 40, 130, 0.5));
+  color: #efe0ff;
+}
+.scene-tone-npc .scene-placeholder {
+  background: linear-gradient(145deg, rgba(95, 143, 224, 0.42), rgba(40, 70, 130, 0.5));
+  color: #dbe8ff;
+}
+.scene-tone-enemy .scene-placeholder {
+  background: linear-gradient(145deg, rgba(224, 85, 85, 0.42), rgba(120, 35, 35, 0.55));
+  color: #ffdada;
+}
+.scene-tone-dungeon .scene-placeholder {
+  background: linear-gradient(145deg, rgba(150, 100, 220, 0.45), rgba(60, 30, 100, 0.55));
+  color: #eadcff;
+}
+.scene-tone-action .scene-placeholder {
+  background: linear-gradient(145deg, rgba(240, 200, 100, 0.5), rgba(140, 90, 30, 0.55));
+  color: #fff3d0;
+  font-size: 12px;
+}
+
+/* ---------- Этап A+: реальные фоны и спрайты ---------- */
+
+.scene-bg-picture {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  margin: 0;
+}
+.scene-bg-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+}
+.map-lines {
+  z-index: 1;
+}
+.scene-sprite {
+  z-index: 2;
+}
+.scene-sprite.has-image {
+  background: rgba(10, 12, 16, 0.35);
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+.scene-sprite-caption {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: 2px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  background: rgba(8, 10, 14, 0.74);
+  color: #f0ead8;
+  font-size: 10px;
+  line-height: 1.15;
+  text-align: center;
+  white-space: pre-line;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-height: 2.7em;
+  pointer-events: none;
+}
+.world-map-scene .scene-sprite.has-image,
+.city-scene .scene-sprite.has-image,
+.dungeon-scene .scene-sprite.has-image {
+  background: rgba(10, 12, 16, 0.25);
+}
+.scene-sprite.has-image .scene-sprite-img {
+  border-radius: 10px;
+}
+.icon-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.npc-icon,
+.enemy-icon {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.hero-avatar-img,
+.fighter-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.fighter-avatar {
+  width: 140px;
+  height: 140px;
+  margin: 0 auto 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+@media (max-width: 560px) {
+  .fighter-avatar {
+    width: 112px;
+    height: 112px;
+  }
+}
+.hero-avatar {
+  overflow: hidden;
+}
+.slot-icon-img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  vertical-align: middle;
+}
+.inv-icon-img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  display: block;
+}
+.detail-icon-img {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  display: block;
+}
+.inv-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+}
+.detail-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ---------- Карта мира ---------- */
+
+.map-layout,
+.city-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 18px;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 18px 24px 40px;
+  align-items: start;
+}
+.map-scene-card,
+.city-scene-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px 18px;
+}
+.map-scene-head {
+  margin-bottom: 10px;
+}
+.map-scene-wrap {
+  max-width: 560px;
+  margin: 0 auto;
+}
+.world-map-scene .scene-placeholder-id,
+.city-scene .scene-placeholder-id {
+  display: none;
+}
+.world-map-scene .scene-sprite {
+  padding: 2px;
+}
+.world-map-scene .scene-placeholder {
+  font-size: 10px;
+  padding: 2px;
+  line-height: 1.15;
+}
+.scene-placeholder-label {
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+.map-selected-name {
+  font-size: 22px;
+  margin: 2px 0 8px;
+}
+.map-legend,
+.map-roads {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+}
+.map-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+.map-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+.map-dot-city {
+  background: #e0a94a;
+}
+.map-dot-wild {
+  background: #6fc7c0;
+}
+.map-road-btn {
+  justify-content: flex-start;
+  text-align: left;
+}
+
+/* ---------- Город ---------- */
+
+.city-head {
+  margin-bottom: 8px;
+}
+.city-scene-wrap {
+  max-width: 560px;
+  margin: 8px auto 10px;
+}
+.city-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+.city-item-name {
+  font-weight: 600;
+}
+.city-item-sub {
+  font-size: 12px;
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+.city-item-info {
+  min-width: 0;
+}
+
+/* ---------- Локация и подземелье: сцены ---------- */
+
+.location-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 2px 0 10px;
+}
+.location-scene-block {
+  margin: 14px 0 6px;
+}
+.location-scene-wrap {
+  max-width: 560px;
+  margin: 8px auto;
+}
+.dungeon-scene-wrap {
+  max-width: 620px;
+  margin: 12px auto;
+}
+.dungeon-scene .scene-sprite {
+  width: 150px;
+  max-width: 24%;
+}
+.battle-log-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.battle-log-head .section-title {
+  margin: 0;
+}
+
+.banner-warning {
+  background: rgba(224, 170, 70, 0.12);
+  border: 1px solid rgba(224, 170, 70, 0.4);
+  color: #ffe2b0;
+}
+
+.faction-grid-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+@media (max-width: 1100px) {
+  .faction-grid-5 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 900px) {
+  .faction-grid-5 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 420px) {
+  .faction-grid-5 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- Mobile-first: портрет основной, тач-таргеты >= 44x44 ---------- */
+
+.btn {
+  min-height: 44px;
+}
+.btn-small {
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.banner-close {
+  min-width: 44px;
+  min-height: 44px;
+}
+.arrow-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+.zone-btn {
+  min-height: 52px;
+  min-width: 44px;
+  padding: 10px 4px;
+  font-size: 14px;
+}
+.combo-card {
+  min-height: 56px;
+  padding: 10px 12px;
+  min-width: 44px;
+}
+.travel-btn {
+  min-height: 56px;
+}
+.faction-card {
+  min-height: 96px;
+}
+.inv-cell {
+  min-height: 64px;
+  min-width: 44px;
+}
+.npc-card-inline .btn,
+.enemy-card .btn {
+  min-height: 44px;
+}
+.log-toggle {
+  min-height: 44px;
+}
+.quest-complete-btn,
+.inv-action-btn {
+  min-height: 44px;
+}
+
+@media (max-width: 820px) {
+  .top-bar {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .top-bar-right {
+    gap: 6px;
+  }
+  .logo {
+    font-size: 18px;
+  }
+  .creative-body,
+  .create-body {
+    padding: 8px 14px 36px;
+  }
+  .location-layout,
+  .battle-layout,
+  .inventory-layout,
+  .dungeon-layout,
+  .map-layout,
+  .city-layout {
+    padding: 12px 12px 28px;
+    gap: 12px;
+  }
+  .map-layout,
+  .city-layout {
+    grid-template-columns: 1fr;
+  }
+  .map-layout .side-panel,
+  .city-layout .side-panel {
+    position: static;
+  }
+  .location-hero-inner {
+    padding: 16px 14px;
+  }
+  .location-scene-wrap,
+  .map-scene-wrap,
+  .city-scene-wrap,
+  .dungeon-scene-wrap {
+    max-width: none;
+  }
+  .scene-placeholder {
+    font-size: 10px;
+    padding: 3px 2px;
+  }
+  .scene-placeholder-id {
+    display: none;
+  }
+  /* Бой в портрете: крупные кнопки способностей, зоны — тап, журнал сворачивается. */
+  .battle-panel .combo-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    max-height: none;
+    overflow: visible;
+    padding-right: 0;
+  }
+  .battle-panel .combo-card {
+    padding: 12px 10px;
+    min-height: 84px;
+    align-content: start;
+  }
+  .battle-panel .combo-name {
+    font-size: 14px;
+  }
+  .battle-panel .combo-desc {
+    grid-column: 1 / -1;
+    font-size: 11px;
+    line-height: 1.35;
+  }
+  .battle-panel .btn-big.btn-wide {
+    min-height: 56px;
+    font-size: 16px;
+  }
+  .zone-row {
+    gap: 6px;
+  }
+  .battle-log {
+    height: 200px;
+  }
+  .fighter-card {
+    padding: 12px;
+  }
+  .dungeon-room {
+    flex-basis: 72px;
+    min-width: 72px;
+  }
+  .dungeon-room-card {
+    padding: 14px;
+  }
+  .create-title {
+    font-size: 28px;
+  }
+  .faction-card {
+    min-height: 84px;
+  }
+  .inventory-layout .btn,
+  .npc-layout .btn {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 420px) {
+  .battle-panel .combo-list {
+    grid-template-columns: 1fr;
+  }
+  .battle-panel .combo-card {
+    min-height: 64px;
+  }
+  .location-title {
+    font-size: 26px;
+  }
+}
+
+/* =====================================================================
+   Полноценная браузерная версия: один экран (десктоп ≥900px) + компоненты
+   ===================================================================== */
+
+.scene-warning {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(224, 170, 70, 0.14);
+  border: 1px solid rgba(224, 170, 70, 0.45);
+  color: #ffe2b0;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.npc-portrait-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.npc-portrait {
+  overflow: hidden;
+}
+
+/* ---------- Панель персонажа ---------- */
+
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.panel-head .section-title {
+  margin: 0;
+}
+.hero-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 18px;
+  background: var(--panel);
+  min-height: 0;
+}
+.hero-panel-top {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+.hero-avatar-big {
+  width: 84px;
+  height: 84px;
+  flex: 0 0 84px;
+}
+.hero-identity {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.hero-name-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.hero-panel .hero-name {
+  font-family: Georgia, serif;
+  font-size: 21px;
+  font-weight: 700;
+  color: #f3e9cf;
+}
+.hero-panel .hero-faction {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.hero-vitals {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.vital-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.hero-vitals .bar {
+  height: 8px;
+}
+.hero-quickstats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.quickstat {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--border-soft);
+  font-size: 11px;
+  color: var(--text-dim);
+  min-width: 0;
+}
+.quickstat b {
+  font-size: 13px;
+  color: var(--text);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.hero-equipment {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.equip-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.equip-slot {
+  position: relative;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft);
+  background: var(--panel-2);
+  outline: none;
+  cursor: default;
+}
+.equip-slot:hover,
+.equip-slot:focus {
+  border-color: var(--accent);
+}
+.equip-slot.empty {
+  opacity: 0.7;
+}
+.equip-slot-head {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  margin-bottom: 3px;
+}
+.equip-slot-body {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+}
+.equip-slot-icon {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+}
+.equip-slot-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.equip-slot-name {
+  font-size: 12px;
+  line-height: 1.2;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.equip-tooltip {
+  display: none;
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 60;
+  width: 252px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #12161f;
+  border: 1px solid var(--accent);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text);
+  pointer-events: none;
+}
+.equip-slot:nth-child(3n) .equip-tooltip {
+  left: auto;
+  right: 0;
+}
+.equip-slot:hover .equip-tooltip,
+.equip-slot:focus .equip-tooltip {
+  display: block;
+}
+.equip-tooltip-title {
+  font-weight: 700;
+  color: #f7ecd2;
+  margin-bottom: 2px;
+}
+.equip-tooltip-sub {
+  color: var(--text-dim);
+  margin-bottom: 5px;
+  font-size: 11px;
+}
+.equip-tooltip-line {
+  color: #d9d3c4;
+}
+
+/* ---------- Задания (панель) ---------- */
+
+.quests-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 10px 18px 14px;
+  background: var(--panel);
+}
+.quests-empty {
+  margin: 6px 0 0;
+}
+.quest-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.quest-row-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-soft);
+  background: var(--panel-2);
+  color: var(--text);
+  cursor: pointer;
+  min-height: 44px;
+  font-family: inherit;
+}
+.quest-row-btn:hover,
+.quest-row-btn:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+}
+.quest-row-btn.ready {
+  border-color: rgba(240, 210, 122, 0.6);
+  background: rgba(240, 210, 122, 0.08);
+}
+.quest-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.quest-row-title {
+  font-weight: 700;
+  font-size: 14px;
+  color: #f3e9cf;
+}
+.quest-row-sub {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.quest-progress-bar {
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.quest-progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 3px;
+}
+.quest-row-chevron {
+  font-size: 22px;
+  color: var(--accent);
+  line-height: 1;
+}
+.quest-modal {
+  max-width: 620px;
+  width: min(92vw, 620px);
+  max-height: 86vh;
+  overflow-y: auto;
+}
+.quest-modal-title {
+  margin: 2px 0 8px;
+  font-size: 24px;
+}
+.quest-modal-desc {
+  color: var(--text-dim);
+  line-height: 1.5;
+  margin: 0 0 6px;
+}
+.quest-modal-line {
+  font-size: 13px;
+  color: #d9d3c4;
+  margin: 4px 0;
+}
+.quest-targets {
+  list-style: none;
+  margin: 6px 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.quest-target {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--border-soft);
+}
+.quest-target-name {
+  font-weight: 700;
+  font-size: 13px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.quest-target-route {
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-top: 3px;
+  line-height: 1.4;
+}
+
+/* ---------- Чат (честная заглушка) ---------- */
+
+.chat-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 10px 18px 12px;
+  background: var(--panel);
+}
+.chat-status {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.chat-messages {
+  flex: 1 1 auto;
+  min-height: 60px;
+  overflow-y: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.chat-empty {
+  color: var(--text-dim);
+  font-size: 13px;
+  text-align: center;
+  margin: 0;
+  padding: 0 20px;
+}
+.chat-input-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.chat-input {
+  flex: 1;
+  min-height: 44px;
+  opacity: 0.6;
+}
+
+/* ---------- Сцена локации: оверлеи ---------- */
+
+.scene-overlay-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  padding: 16px 22px 12px;
+  background: linear-gradient(180deg, rgba(6, 8, 12, 0.88) 0%, rgba(6, 8, 12, 0.58) 62%, transparent 100%);
+  pointer-events: none;
+}
+.scene-overlay-top .location-kicker {
+  margin-bottom: 2px;
+}
+.scene-overlay-top .location-title {
+  font-size: 32px;
+  margin: 2px 0 6px;
+}
+.scene-overlay-top .location-badges {
+  margin: 0 0 4px;
+}
+.scene-overlay-top .location-desc {
+  color: #d8d2c2;
+  font-size: 13px;
+  line-height: 1.4;
+  max-width: 62%;
+  margin: 6px 0 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.scene-overlay-top .city-link-btn {
+  pointer-events: auto;
+  background: rgba(16, 20, 28, 0.82);
+}
+.scene-roads {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  background: linear-gradient(0deg, rgba(6, 8, 12, 0.94), rgba(6, 8, 12, 0.62));
+  flex-wrap: wrap;
+}
+.scene-roads-label {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--accent);
+}
+.scene-roads .travel-btn {
+  min-height: 40px;
+  padding: 4px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(16, 20, 28, 0.82);
+  font-size: 13px;
+}
+.scene-roads .travel-btn-time {
+  font-size: 11px;
+  color: var(--text-dim);
+  opacity: 1;
+}
+.location-topbar {
+  gap: 14px;
+}
+.topbar-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+}
+.travel-status {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 260px;
+  max-width: 520px;
+  width: 100%;
+  padding: 4px 12px;
+  border-radius: 10px;
+  background: rgba(95, 143, 224, 0.12);
+  border: 1px solid rgba(95, 143, 224, 0.35);
+}
+.travel-status-idle {
+  background: rgba(255, 255, 255, 0.03);
+  border-color: var(--border-soft);
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  justify-content: center;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 12px;
+}
+.travel-status-text {
+  font-size: 13px;
+  color: #cfe0ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.travel-status .travel-bar {
+  margin: 0;
+}
+.location-chip {
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.hero-avatar-big {
+  border-radius: 12px;
+  border: 1px solid var(--accent);
+  background: rgba(10, 12, 16, 0.5);
+  overflow: hidden;
+}
+
+/* ---------- Десктоп: всё в одно окно (≥900px) ---------- */
+
+@media (min-width: 900px) {
+  .banner {
+    position: fixed;
+    top: auto;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 90;
+    max-width: min(86vw, 760px);
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  }
+  .banner.banner-error {
+    border-color: rgba(224, 85, 85, 0.6);
+  }
+
+  /* Экран локации */
+  .location-shell {
+    height: 100vh;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .location-topbar {
+    flex: 0 0 auto;
+  }
+  .location-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 60% 40%;
+    grid-template-rows: 60vh minmax(0, 1fr);
+    grid-template-areas:
+      'scene hero'
+      'chat quests';
+    align-items: stretch;
+  }
+  .location-scene-cell {
+    grid-area: scene;
+    position: relative;
+    overflow: hidden;
+    min-height: 0;
+    border-top: 1px solid var(--border-soft);
+    border-right: 1px solid var(--border);
+  }
+  .location-scene-cell .interactive-scene {
+    width: 100%;
+    height: 100%;
+    aspect-ratio: auto !important;
+    border-radius: 0;
+    border: none;
+  }
+  .location-scene-cell .scene-sprite {
+    z-index: 2;
+  }
+  .location-grid .hero-panel {
+    grid-area: hero;
+    min-height: 0;
+    overflow-y: auto;
+    border-top: 1px solid var(--border-soft);
+  }
+  .location-grid .chat-panel {
+    grid-area: chat;
+    border-top: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    overflow: hidden;
+  }
+  .location-grid .quests-panel {
+    grid-area: quests;
+    border-top: 1px solid var(--border);
+    overflow-y: auto;
+  }
+
+  /* Бой */
+  .battle-screen {
+    height: 100vh;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .battle-screen .battle-layout {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    overflow: hidden;
+    padding-top: 12px;
+    padding-bottom: 14px;
+  }
+  .battle-screen .battle-layout > * {
+    min-height: 0;
+    max-height: 100%;
+  }
+  .battle-screen .battle-arena {
+    overflow-y: auto;
+  }
+  .battle-screen .battle-panel {
+    overflow-y: auto;
+  }
+  .battle-screen .battle-log-panel {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .battle-screen .battle-log-panel .battle-log {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+  }
+
+  /* Инвентарь */
+  .inventory-screen {
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .inventory-screen .inventory-layout {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    overflow: hidden;
+  }
+  .inventory-screen .inv-col {
+    min-height: 0;
+    max-height: 100%;
+    overflow-y: auto;
+  }
+
+  /* Диалог NPC */
+  .npc-shell {
+    height: 100vh;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .npc-shell .npc-layout {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    overflow-y: auto;
+  }
+
+  /* Карта и город */
+  .map-shell,
+  .city-shell {
+    height: 100vh;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .map-shell .map-layout,
+  .city-shell .city-layout {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    overflow: hidden;
+    align-items: stretch;
+  }
+  .map-shell .map-scene-card,
+  .city-shell .city-scene-card {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+  }
+  .map-shell .map-scene-wrap,
+  .city-shell .city-scene-wrap {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-width: none;
+    margin: 6px 0 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .map-shell .map-scene-wrap .interactive-scene,
+  .city-shell .city-scene-wrap .interactive-scene {
+    width: 100%;
+    height: auto;
+    max-height: 100%;
+    max-width: 100%;
+  }
+  .map-shell .side-panel,
+  .city-shell .side-panel {
+    position: static;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  /* Подземелье */
+  .dungeon-shell {
+    height: 100vh;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .dungeon-shell .dungeon-layout {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    overflow: hidden;
+    grid-template-rows: auto minmax(0, 1fr);
+    padding-top: 12px;
+    padding-bottom: 14px;
+  }
+  .dungeon-shell .dungeon-room-card {
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .dungeon-shell .dungeon-side {
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .dungeon-shell .dungeon-scene-wrap {
+    max-width: none;
+    margin: 8px 0;
+    display: flex;
+    justify-content: center;
+    max-height: 32vh;
+  }
+  .dungeon-shell .dungeon-scene-wrap .interactive-scene {
+    height: 32vh;
+    width: auto;
+    max-width: 100%;
+  }
+  .dungeon-shell .dungeon-room-head {
+    align-items: center;
+  }
+  .dungeon-shell .dungeon-room-title {
+    font-size: 22px;
+  }
+  .dungeon-shell .dungeon-map {
+    padding: 10px 16px;
+  }
+  .dungeon-shell .dungeon-rooms {
+    margin-top: 6px;
+    gap: 8px;
+  }
+  .dungeon-shell .dungeon-room {
+    padding: 6px 8px;
+    gap: 2px;
+  }
+  .dungeon-shell .dungeon-room-icon {
+    font-size: 20px;
+  }
+  .dungeon-shell .dungeon-legend {
+    margin-top: 6px;
+  }
+  .dungeon-shell .dungeon-actions {
+    margin-top: 8px;
+  }
+
+  /* Создание персонажа */
+  .create-screen {
+    height: 100vh;
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+
+/* ---------- Мобильные/узкие экраны нового экрана локации (<900px) ---------- */
+
+@media (max-width: 899px) {
+  .location-shell {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  .location-topbar {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .topbar-status {
+    order: 3;
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+  .travel-status {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+  }
+  .travel-status-idle {
+    width: 100%;
+  }
+  .location-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px 12px 28px;
+  }
+  .location-scene-cell {
+    order: 1;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+    background: #10131a;
+  }
+  .scene-overlay-top {
+    position: static;
+    order: 1;
+    padding: 12px 14px 4px;
+    background: linear-gradient(165deg, #161b24 0%, #0d1016 100%);
+    pointer-events: auto;
+  }
+  .scene-overlay-top .location-desc {
+    max-width: none;
+    -webkit-line-clamp: 3;
+  }
+  .scene-overlay-top .location-title {
+    font-size: 27px;
+  }
+  .location-scene-cell .interactive-scene {
+    order: 2;
+    border-radius: 0;
+    border: none;
+    border-top: 1px solid var(--border-soft);
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .location-scene-cell .scene-sprite {
+    min-width: 58px;
+    min-height: 58px;
+  }
+  .scene-roads {
+    position: static;
+    order: 3;
+    padding: 10px 14px 12px;
+    background: #0f131a;
+  }
+  .hero-panel {
+    order: 2;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px;
+    overflow: visible;
+  }
+  .quests-panel {
+    order: 3;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px;
+    overflow: visible;
+  }
+  .chat-panel {
+    order: 4;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 12px 14px;
+    overflow: visible;
+  }
+  .quest-modal {
+    width: min(94vw, 620px);
+  }
+}
+
+/* ---------- Персонаж: «бумажный» силуэт (герой в центре, слоты слева и справа) ---------- */
+
+.doll-area {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(104px, 0.95fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: stretch;
+  min-height: 0;
+}
+.doll-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  justify-content: space-between;
+  min-width: 0;
+}
+.doll-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  min-width: 0;
+}
+.doll-portrait {
+  position: relative;
+  height: 100%;
+  width: 100%;
+  min-height: 170px;
+  max-height: 262px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 4px 2px 0;
+  border-radius: 16px;
+  background: radial-gradient(ellipse at 50% 38%, rgba(240, 210, 122, 0.18), rgba(10, 12, 16, 0.04) 62%, transparent 78%);
+  border: 1px solid var(--border-soft);
+  overflow: hidden;
+}
+.doll-portrait img {
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 10px 16px rgba(0, 0, 0, 0.55));
+}
+.doll-slot {
+  min-height: 70px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 5px 6px;
+  background: rgba(16, 20, 28, 0.72);
+}
+.doll-slot .equip-slot-head {
+  text-align: center;
+  margin-bottom: 2px;
+  font-size: 9.5px;
+}
+.doll-slot .equip-slot-body {
+  flex-direction: column;
+  gap: 2px;
+  text-align: center;
+  justify-content: center;
+  min-height: 0;
+}
+.doll-slot .equip-slot-icon {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  font-size: 24px;
+}
+.doll-slot .equip-slot-name {
+  font-size: 11px;
+  line-height: 1.15;
+  text-align: center;
+  -webkit-line-clamp: 1;
+}
+.equip-tooltip-floating {
+  display: block;
+  position: fixed;
+  left: 0;
+  top: 0;
+  bottom: auto;
+  width: 252px;
+  z-index: 300;
+}
+.hero-panel {
+  gap: 8px;
+}
+
+/* Компактные размеры «бумажного» силуэта, чтобы панель персонажа целиком помещалась в 60vh */
+.hero-panel > * {
+  flex-shrink: 0;
+}
+.hero-panel .hero-vitals {
+  gap: 2px;
+}
+.doll-col {
+  gap: 6px;
+}
+.doll-slot {
+  min-height: 62px;
+  padding: 4px 5px;
+}
+.doll-slot .equip-slot-head {
+  font-size: 9px;
+  margin-bottom: 1px;
+}
+.doll-slot .equip-slot-icon {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  font-size: 21px;
+}
+.doll-slot .equip-slot-name {
+  font-size: 10.5px;
+}
+.doll-portrait {
+  min-height: 150px;
+  max-height: 240px;
+}
+.hero-panel .quickstat {
+  padding: 4px 8px;
+}
+.hero-panel .hero-quickstats {
+  gap: 5px;
+}

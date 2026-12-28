@@ -1,0 +1,607 @@
+// Боевой движок (battleEngine): ходы, зоны, способности, связки, эффекты, ИИ, фазы босса.
+// Чистые функции: не импортируют React и не трогают DOM. Числа — из @urba/shared (balance).
+import {
+  ABILITY_BY_ID,
+  BALANCE,
+  COMBO_BY_ID,
+  ENEMY_BY_ID,
+  NON_STRIKE_ABILITY_IDS,
+  PLAYER_ABILITY_IDS,
+  ZONE_NAMES,
+} from '@urba/shared';
+import type {
+  AbilityDef,
+  ActiveEffect,
+  AiAction,
+  AttackZone,
+  BattleState,
+  Combatant,
+  EnemyBehavior,
+  EnemyDef,
+  GameState,
+  LogTone,
+  PlayerAction,
+  Rng,
+  TurnHistory,
+} from '@urba/shared';
+import { damagePipeline } from './damage';
+import { recalcDerived } from './progression';
+
+const C = BALANCE.combat;
+
+export function adjacentZones(zone: AttackZone): AttackZone[] {
+  const res: AttackZone[] = [];
+  if (zone > 1) res.push((zone - 1) as AttackZone);
+  if (zone < 4) res.push((zone + 1) as AttackZone);
+  return res;
+}
+
+export function isValidZoneSelection(zones: AttackZone[], max: number): boolean {
+  if (!Array.isArray(zones) || zones.length < 1 || zones.length > max) return false;
+  if (new Set(zones).size !== zones.length) return false;
+  if (!zones.every((z) => z === 1 || z === 2 || z === 3 || z === 4)) return false;
+  if (C.requireAdjacentZones && zones.length === 2 && Math.abs(zones[0] - zones[1]) !== 1) {
+    return false;
+  }
+  return true;
+}
+
+/** Переключение зоны в выборе (с учётом лимита и смежности). Возвращает новый список. */
+export function toggleZone(
+  current: AttackZone[],
+  zone: AttackZone,
+  max: number,
+): AttackZone[] {
+  if (current.includes(zone)) return current.filter((z) => z !== zone);
+  if (current.length === 0) return [zone];
+  let next: AttackZone[];
+  if (current.length < max) {
+    next = [...current, zone];
+  } else {
+    next = [...current.slice(1), zone];
+  }
+  next = [...new Set(next)].sort((a, b) => a - b) as AttackZone[];
+  if (next.length === 2 && Math.abs(next[0] - next[1]) !== 1) {
+    return [zone];
+  }
+  return next;
+}
+
+export function armorForAggressive(armor: Record<AttackZone, number>): AttackZone {
+  let best: AttackZone = 1;
+  for (const z of [2, 3, 4] as AttackZone[]) {
+    if (armor[z] < armor[best]) best = z;
+  }
+  return best;
+}
+
+function pushLog(battle: BattleState, text: string, tone: LogTone = 'normal'): void {
+  battle.log.push({ id: battle.log.length + 1, turn: battle.turn, text, tone });
+}
+
+function addEffect(c: Combatant, effect: ActiveEffect): void {
+  const existing = c.effects.find((e) => e.id === effect.id);
+  if (existing) {
+    existing.turnsLeft = Math.max(existing.turnsLeft, effect.turnsLeft);
+    existing.value = Math.max(existing.value, effect.value);
+  } else {
+    c.effects.push({ ...effect });
+  }
+}
+
+const EFFECT_NAMES: Record<string, string> = {
+  bleed: 'Кровотечение',
+  weaken: 'Подавление',
+  guard: 'Бронепластины',
+  hot: 'Регенерация',
+  stun: 'Оглушение',
+  focus: 'Прицеливание',
+};
+
+function makeEffect(id: string, turns: number, value: number): ActiveEffect {
+  return {
+    id,
+    name: EFFECT_NAMES[id] ?? id,
+    turnsLeft: turns,
+    value,
+    kind: id === 'bleed' ? 'dot' : id === 'weaken' || id === 'stun' ? 'debuff' : id === 'hot' ? 'hot' : 'buff',
+  };
+}
+
+// ---------- Создание бойцов ----------
+
+export function makePlayerCombatant(state: GameState): Combatant {
+  const derived = recalcDerived(state.character, state.equipment);
+  return {
+    name: state.character.name,
+    level: state.character.level,
+    hp: Math.min(state.character.hp, derived.maxHp),
+    maxHp: derived.maxHp,
+    spirit: Math.min(state.character.spirit, derived.maxSpirit),
+    maxSpirit: derived.maxSpirit,
+    minDamage: derived.minDamage,
+    maxDamage: derived.maxDamage,
+    armor: derived.armor,
+    critChance: derived.critChance,
+    dodgeChance: derived.dodgeChance,
+    parryChance: derived.parryChance,
+    weaponMastery: derived.weaponMastery,
+    damageMultiplier: derived.damageMultiplier,
+    effects: [],
+    abilities: [...PLAYER_ABILITY_IDS],
+  };
+}
+
+export function makeEnemyCombatant(def: EnemyDef): Combatant {
+  return {
+    name: def.name,
+    level: def.level,
+    hp: def.maxHp,
+    maxHp: def.maxHp,
+    spirit: def.maxSpirit,
+    maxSpirit: def.maxSpirit,
+    minDamage: def.minDamage,
+    maxDamage: def.maxDamage,
+    armor: { ...def.armor },
+    critChance: def.critChance,
+    dodgeChance: def.dodgeChance,
+    parryChance: def.parryChance,
+    weaponMastery: def.weaponMastery,
+    damageMultiplier: 1,
+    effects: [],
+    abilities: [...def.abilities],
+  };
+}
+
+export function createBattle(state: GameState, enemyId: string, seed: number): BattleState {
+  // seed сохраняется вызывающим кодом для воспроизводимости серии бросков (в сохранение не пишется).
+  void seed;
+  const def = ENEMY_BY_ID[enemyId];
+  if (!def) throw new Error(`Неизвестный противник: ${enemyId}`);
+  const battle: BattleState = {
+    player: makePlayerCombatant(state),
+    enemy: makeEnemyCombatant(def),
+    enemyId,
+    behavior: def.behavior,
+    turn: 1,
+    status: 'ongoing',
+    bossPhase: 1,
+    log: [],
+    history: [],
+    rewards: { ...def.rewards },
+  };
+  pushLog(battle, `Бой начался: ${battle.player.name} против «${def.name}» (${behaviorTitle(def.behavior)}).`, 'system');
+  return battle;
+}
+
+export function behaviorTitle(behavior: EnemyBehavior): string {
+  switch (behavior) {
+    case 'aggressive':
+      return 'агрессивный';
+    case 'defensive':
+      return 'защитный';
+    case 'tactical':
+      return 'тактический';
+  }
+}
+
+// ---------- Удар ----------
+
+export interface StrikeResult {
+  hit: boolean;
+  damage: number;
+  crit: boolean;
+  blocked: boolean;
+  broken: boolean;
+  dodged: boolean;
+  parried: boolean;
+}
+
+/**
+ * Один удар по зоне. Числовая часть вынесена в damagePipeline (packages/engine/src/damage.ts);
+ * здесь — мутация состояния бойцов и запись в журнал (тексты сохранены как в прототипе).
+ */
+function strike(
+  battle: BattleState,
+  attacker: Combatant,
+  defender: Combatant,
+  zone: AttackZone,
+  multiplier: number,
+  defenderZones: AttackZone[],
+  rng: Rng,
+): StrikeResult {
+  const zoneName = ZONE_NAMES[zone];
+  const res = damagePipeline({ attacker, defender, zone, multiplier, defenderZones, rng });
+  if (res.focusConsumed) {
+    attacker.effects = attacker.effects.filter((e) => e.id !== 'focus');
+  }
+
+  if (res.dodged) {
+    pushLog(battle, `${attacker.name} бьёт в зону «${zoneName}», но ${defender.name} уклоняется!`, 'normal');
+    return { hit: false, damage: 0, crit: false, blocked: false, broken: false, dodged: true, parried: false };
+  }
+  if (res.parried) {
+    pushLog(battle, `${attacker.name} бьёт в зону «${zoneName}», но ${defender.name} парирует удар!`, 'normal');
+    return { hit: false, damage: 0, crit: false, blocked: false, broken: false, dodged: false, parried: true };
+  }
+
+  defender.hp = Math.max(0, defender.hp - res.damage);
+
+  const parts: string[] = [];
+  parts.push(`${attacker.name} → ${zoneName.toLowerCase()}: ${res.damage} урона`);
+  if (res.crit) parts.push('КРИТ!');
+  if (res.blocked) parts.push(`цель блокирует (−${Math.round(C.blockReduction * 100)}% урона)`);
+  if (res.broken) parts.push('блок пробит!');
+  parts.push(`броня ${res.armor}`);
+  pushLog(battle, parts.join(', ') + '.', res.crit ? 'crit' : 'damage');
+
+  return {
+    hit: true,
+    damage: res.damage,
+    crit: res.crit,
+    blocked: res.blocked,
+    broken: res.broken,
+    dodged: false,
+    parried: false,
+  };
+}
+
+// ---------- Способности ----------
+
+function spendSpirit(c: Combatant, cost: number): boolean {
+  if (c.spirit < cost) return false;
+  c.spirit -= cost;
+  return true;
+}
+
+function applyAbility(
+  battle: BattleState,
+  caster: Combatant,
+  target: Combatant,
+  ability: AbilityDef,
+  targetZones: AttackZone[],
+  defenderZones: AttackZone[],
+  rng: Rng,
+): void {
+  const zone = targetZones[0] ?? 2;
+  switch (ability.kind) {
+    case 'damage': {
+      pushLog(battle, `${caster.name} применяет способность «${ability.name}»!`, 'effect');
+      strike(battle, caster, target, zone, 1 + ability.value, defenderZones, rng);
+      break;
+    }
+    case 'bleed': {
+      pushLog(battle, `${caster.name} применяет способность «${ability.name}»!`, 'effect');
+      const res = strike(battle, caster, target, zone, 1, defenderZones, rng);
+      if (res.hit) {
+        const turns = ability.turns ?? 3;
+        addEffect(target, makeEffect('bleed', turns, ability.value));
+        pushLog(battle, `На ${target.name} наложено «Кровотечение» (${ability.value} урона за ход, ${turns} х.)`, 'effect');
+      }
+      break;
+    }
+    case 'guard': {
+      const turns = ability.turns ?? 2;
+      caster.effects = caster.effects.filter((e) => e.id !== 'guard');
+      caster.effects.push({ id: 'guard', name: ability.name, turnsLeft: turns, value: ability.value, kind: 'buff' });
+      pushLog(battle, `${caster.name} применяет «${ability.name}»: броня +${ability.value} на ${turns} х.`, 'effect');
+      break;
+    }
+    case 'heal': {
+      const heal = Math.round(caster.maxHp * ability.value);
+      const before = caster.hp;
+      caster.hp = Math.min(caster.maxHp, caster.hp + heal);
+      pushLog(battle, `${caster.name} применяет «${ability.name}»: +${caster.hp - before} здоровья.`, 'heal');
+      break;
+    }
+    case 'weaken': {
+      const turns = ability.turns ?? 2;
+      addEffect(target, makeEffect('weaken', turns, ability.value));
+      pushLog(battle, `${caster.name} применяет «${ability.name}»: урон ${target.name} снижен на ${Math.round(ability.value * 100)}% на ${turns} х.`, 'effect');
+      break;
+    }
+    case 'stun': {
+      pushLog(battle, `${caster.name} применяет способность «${ability.name}»!`, 'effect');
+      const res = strike(battle, caster, target, zone, 1, defenderZones, rng);
+      if (res.hit) {
+        const turns = ability.turns ?? 1;
+        addEffect(target, makeEffect('stun', turns, 0));
+        pushLog(battle, `${target.name} оглушён и пропустит следующий ход (${turns} х.).`, 'effect');
+      }
+      break;
+    }
+    case 'focus': {
+      const turns = ability.turns ?? 2;
+      addEffect(caster, makeEffect('focus', turns, ability.value));
+      pushLog(
+        battle,
+        `${caster.name} применяет «${ability.name}»: шанс крита следующей атаки повышен на ${Math.round(ability.value * 100)}%.`,
+        'effect',
+      );
+      break;
+    }
+  }
+}
+
+// ---------- ИИ противника ----------
+
+function pickDamageAbility(enemy: Combatant): string | undefined {
+  for (const id of enemy.abilities) {
+    const a = ABILITY_BY_ID[id];
+    if (a && a.kind === 'damage' && enemy.spirit >= a.spiritCost) return id;
+  }
+  return undefined;
+}
+
+function pickAbility(enemy: Combatant, kind: AbilityDef['kind']): string | undefined {
+  for (const id of enemy.abilities) {
+    const a = ABILITY_BY_ID[id];
+    if (a && a.kind === kind && enemy.spirit >= a.spiritCost) return id;
+  }
+  return undefined;
+}
+
+export function aiChooseAction(
+  enemy: Combatant,
+  behavior: EnemyBehavior,
+  history: TurnHistory[],
+  playerArmor: Record<AttackZone, number>,
+  rng: Rng,
+): AiAction {
+  const last = history.length > 0 ? history[history.length - 1] : undefined;
+
+  const makeAttack = (primary: AttackZone): AttackZone[] => {
+    if (rng.chance(0.5)) {
+      const adj = adjacentZones(primary).filter(() => rng.chance(0.5));
+      if (adj.length > 0) {
+        return [primary, adj[0]].sort((a, b) => a - b) as AttackZone[];
+      }
+    }
+    return [primary];
+  };
+
+  if (behavior === 'aggressive') {
+    const target = armorForAggressive(playerArmor);
+    const attackZones = makeAttack(target);
+    const defenseZones: AttackZone[] = [rng.int(1, 4) as AttackZone];
+    let abilityId: string | undefined;
+    if (rng.chance(0.45)) abilityId = pickDamageAbility(enemy);
+    return { attackZones, defenseZones, abilityId };
+  }
+
+  if (behavior === 'defensive') {
+    const start = rng.int(1, 3) as AttackZone;
+    const defenseZones: AttackZone[] = [start, (start + 1) as AttackZone];
+    const attackZones: AttackZone[] = [rng.int(1, 4) as AttackZone];
+    let abilityId: string | undefined;
+    if (rng.chance(0.6)) abilityId = pickAbility(enemy, 'guard');
+    if (!abilityId && rng.chance(0.25)) abilityId = pickDamageAbility(enemy);
+    return { attackZones, defenseZones, abilityId };
+  }
+
+  // tactical: учитывает прошлые действия игрока
+  let defenseZones: AttackZone[] = [];
+  if (last && last.playerAttackZones.length > 0) {
+    const uniq = [...new Set(last.playerAttackZones)].sort((a, b) => a - b) as AttackZone[];
+    defenseZones = uniq.slice(0, C.defenseZonesMax);
+    if (defenseZones.length === 2 && Math.abs(defenseZones[0] - defenseZones[1]) !== 1) {
+      defenseZones = [defenseZones[0]];
+    }
+  }
+  if (defenseZones.length === 0) {
+    const start = rng.int(1, 3) as AttackZone;
+    defenseZones = [start, (start + 1) as AttackZone];
+  }
+
+  const playerDefended = last?.playerDefenseZones ?? [];
+  const open = ([1, 2, 3, 4] as AttackZone[]).filter((z) => !playerDefended.includes(z));
+  const pool = open.length > 0 ? open : ([1, 2, 3, 4] as AttackZone[]);
+  const primary = pool[rng.int(0, pool.length - 1)];
+  const attackZones = makeAttack(primary);
+
+  let abilityId: string | undefined;
+  if (rng.chance(0.5)) abilityId = pickAbility(enemy, 'bleed');
+  if (!abilityId && rng.chance(0.35)) abilityId = pickDamageAbility(enemy);
+
+  return { attackZones, defenseZones, abilityId };
+}
+
+// ---------- Ход ----------
+
+const NON_STRIKE_ABILITIES = new Set<string>(NON_STRIKE_ABILITY_IDS);
+
+/** Проверка действия игрока; бросает Error при некорректных зонах/неизвестной связке. */
+export function validatePlayerAction(action: PlayerAction): void {
+  if (!isValidZoneSelection(action.defenseZones, C.defenseZonesMax)) {
+    throw new Error('Некорректный выбор зон защиты: выберите 1–2 смежные зоны');
+  }
+  if (action.comboId) {
+    if (!COMBO_BY_ID[action.comboId]) throw new Error('Неизвестная связка');
+    return;
+  }
+  if (action.abilityId && NON_STRIKE_ABILITIES.has(action.abilityId)) {
+    if (action.attackZones.length > 0 && !isValidZoneSelection(action.attackZones, C.attackZonesMax)) {
+      throw new Error('Некорректный выбор зон атаки: выберите 1–2 смежные зоны');
+    }
+    return;
+  }
+  if (!isValidZoneSelection(action.attackZones, C.attackZonesMax)) {
+    throw new Error('Некорректный выбор зон атаки: выберите 1–2 смежные зоны');
+  }
+}
+
+function cloneBattle(battle: BattleState): BattleState {
+  // BattleState — чистые данные (без Map/Date/функций), поэтому JSON-клон эквивалентен structuredClone
+  // и не требует DOM-библиотеки в пакете движка.
+  return JSON.parse(JSON.stringify(battle)) as BattleState;
+}
+
+function finishTurn(battle: BattleState, rng: Rng, historyEntry: TurnHistory): BattleState {
+  // Эффекты конца хода обоих бойцов
+  for (const c of [battle.player, battle.enemy]) {
+    if (c.hp <= 0) continue;
+    for (const eff of c.effects) {
+      if (eff.kind === 'dot' && eff.value > 0) {
+        const dmg = Math.round(eff.value);
+        c.hp = Math.max(0, c.hp - dmg);
+        pushLog(battle, `${c.name} теряет ${dmg} здоровья от эффекта «${eff.name}».`, 'effect');
+      } else if (eff.kind === 'hot' && eff.value > 0) {
+        const heal = Math.round(eff.value);
+        const before = c.hp;
+        c.hp = Math.min(c.maxHp, c.hp + heal);
+        pushLog(battle, `${c.name} восстанавливает ${c.hp - before} здоровья от эффекта «${eff.name}».`, 'heal');
+      }
+      eff.turnsLeft -= 1;
+    }
+    c.effects = c.effects.filter((e) => e.turnsLeft > 0);
+  }
+
+  battle.history.push(historyEntry);
+
+  if (battle.enemy.hp <= 0 && battle.player.hp <= 0) {
+    battle.status = 'defeat';
+    pushLog(battle, 'Оба бойца падают без сил...', 'system');
+    return battle;
+  }
+  if (battle.enemy.hp <= 0) {
+    battle.status = 'victory';
+    pushLog(battle, `Победа! ${battle.enemy.name} повержен.`, 'system');
+    return battle;
+  }
+  if (battle.player.hp <= 0) {
+    battle.status = 'defeat';
+    pushLog(battle, `${battle.player.name} падает без сил... Поражение.`, 'system');
+    return battle;
+  }
+
+  // Вторая фаза босса: включается при падении HP ниже порога.
+  const bossDef = ENEMY_BY_ID[battle.enemyId]?.boss;
+  if (bossDef && battle.bossPhase === 1 && battle.enemy.hp <= battle.enemy.maxHp * bossDef.phaseAt) {
+    battle.bossPhase = 2;
+    battle.enemy.minDamage += bossDef.phase2.damageBonus;
+    battle.enemy.maxDamage += bossDef.phase2.damageBonus;
+    for (const z of [1, 2, 3, 4] as AttackZone[]) {
+      battle.enemy.armor[z] += bossDef.phase2.armorBonus;
+    }
+    pushLog(battle, bossDef.phase2.message, 'crit');
+  }
+
+  // Восстановление духа
+  const regen = C.spiritRegenPerTurn;
+  for (const c of [battle.player, battle.enemy]) {
+    c.spirit = Math.min(c.maxSpirit, c.spirit + regen);
+  }
+
+  battle.turn += 1;
+  if (battle.turn > C.maxTurns) {
+    battle.status = 'draw';
+    pushLog(battle, 'Слишком долгий бой. Противники расходятся.', 'system');
+  }
+  void rng;
+  return battle;
+}
+
+export function resolveTurn(battleInput: BattleState, action: PlayerAction, rng: Rng): BattleState {
+  if (battleInput.status !== 'ongoing') return battleInput;
+  validatePlayerAction(action);
+
+  const battle = cloneBattle(battleInput);
+  const { player, enemy } = battle;
+  const startTurn = battle.turn;
+
+  // Защита противника на текущий ход — та, что он выбрал в прошлом ходу.
+  const lastHistory = battle.history[battle.history.length - 1];
+  const enemyDefenseNow: AttackZone[] =
+    lastHistory && lastHistory.enemyDefenseZones.length > 0 ? [...lastHistory.enemyDefenseZones] : [2, 3];
+
+  // ---- Ход игрока ----
+  const combo = action.comboId ? COMBO_BY_ID[action.comboId] : undefined;
+  const abilityDef = !combo && action.abilityId ? ABILITY_BY_ID[action.abilityId] : undefined;
+  let playerUsedAbilityId: string | undefined;
+  let actualPlayerAttackZones: AttackZone[] = [...action.attackZones];
+
+  if (combo && player.spirit >= combo.spiritCost) {
+    player.spirit -= combo.spiritCost;
+    pushLog(battle, `${player.name} использует связку «${combo.name}»!`, 'effect');
+    actualPlayerAttackZones = [];
+    let lastHit = false;
+    for (let i = 0; i < combo.steps.length; i++) {
+      const step = combo.steps[i];
+      if (step.needDamage && !lastHit) {
+        pushLog(battle, `Шаг ${i + 1} связки пропущен: предыдущий удар не достиг цели.`, 'normal');
+        continue;
+      }
+      actualPlayerAttackZones.push(step.attackZone);
+      const res = strike(battle, player, enemy, step.attackZone, step.multiplier, enemyDefenseNow, rng);
+      lastHit = res.hit;
+      if (res.hit && step.effectId && step.effectTurns) {
+        addEffect(enemy, makeEffect(step.effectId, step.effectTurns, step.effectValue ?? 0));
+        pushLog(
+          battle,
+          `На ${enemy.name} наложен эффект «${EFFECT_NAMES[step.effectId] ?? step.effectId}» (${step.effectTurns} х.).`,
+          'effect',
+        );
+      }
+    }
+  } else if (abilityDef && player.spirit >= abilityDef.spiritCost) {
+    spendSpirit(player, abilityDef.spiritCost);
+    playerUsedAbilityId = abilityDef.id;
+    applyAbility(battle, player, enemy, abilityDef, action.attackZones, enemyDefenseNow, rng);
+  } else {
+    // Обычная атака (в т.ч. фолбэк, если не хватило духа)
+    for (const zone of action.attackZones) {
+      strike(battle, player, enemy, zone, 1, enemyDefenseNow, rng);
+    }
+  }
+
+  if (enemy.hp <= 0) {
+    battle.history.push({
+      playerAttackZones: actualPlayerAttackZones,
+      playerDefenseZones: action.defenseZones,
+      enemyAttackZones: [],
+      enemyDefenseZones: [],
+    });
+    battle.turn = startTurn;
+    battle.status = 'victory';
+    pushLog(battle, `Победа! ${enemy.name} повержен.`, 'system');
+    return battle;
+  }
+
+  // ---- Ход противника ----
+  const ai = aiChooseAction(enemy, battle.behavior, battle.history, player.armor, rng);
+  const enemyUsedAbilityId = ai.abilityId;
+  const enemyAbility = ai.abilityId ? ABILITY_BY_ID[ai.abilityId] : undefined;
+
+  if (enemy.effects.some((e) => e.id === 'stun')) {
+    pushLog(battle, `${enemy.name} оглушён и пропускает ход!`, 'effect');
+  } else if (enemyAbility && enemy.spirit >= enemyAbility.spiritCost) {
+    spendSpirit(enemy, enemyAbility.spiritCost);
+    applyAbility(battle, enemy, player, enemyAbility, ai.attackZones, action.defenseZones, rng);
+  } else {
+    for (const zone of ai.attackZones) {
+      strike(battle, enemy, player, zone, 1, action.defenseZones, rng);
+    }
+  }
+
+  void playerUsedAbilityId;
+  void enemyUsedAbilityId;
+
+  return finishTurn(battle, rng, {
+    playerAttackZones: actualPlayerAttackZones,
+    playerDefenseZones: action.defenseZones,
+    enemyAttackZones: ai.attackZones,
+    enemyDefenseZones: ai.defenseZones,
+  });
+}
+
+/** Группа «battleEngine» — точка входа для будущего серверного использования (чистые функции). */
+export const battleEngine = {
+  createBattle,
+  resolveTurn,
+  aiChooseAction,
+  validatePlayerAction,
+  isValidZoneSelection,
+  toggleZone,
+  makePlayerCombatant,
+  makeEnemyCombatant,
+};

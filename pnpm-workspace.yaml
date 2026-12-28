@@ -1,0 +1,7 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+
+# В этой среде junction-ссылки pnpm 11 (Global\...\node_modules) не разворачиваются Node ESM-резолвером.
+# Плоская hoisted-раскладка создаёт реальные каталоги/файлы и работает для vite, vitest и playwright.
+nodeLinker: hoisted

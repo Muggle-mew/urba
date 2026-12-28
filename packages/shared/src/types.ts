@@ -1,0 +1,422 @@
+// Доменные типы URBA: персонаж, предметы, бой, мир (города/локации/подземелья), задания.
+// Пакет @urba/shared не зависит от React и от браузера.
+
+/** Пост апокалиптический сеттинг: 5 фракций. */
+export type Faction = 'ark' | 'ash' | 'rusted' | 'anarchy' | 'circuit';
+
+export type AttackZone = 1 | 2 | 3 | 4;
+export type StatKey = 'strength' | 'dexterity' | 'intuition' | 'intelligence';
+export type EnemyBehavior = 'aggressive' | 'defensive' | 'tactical';
+
+/** Диапазон рекомендуемых уровней [min, max]. */
+export type LevelRange = [number, number];
+
+/** Фоновые изображения сцены для двух ориентаций: браузер (горизонтально) и мобильные (вертикально). */
+export interface SceneBackgrounds {
+  landscape: string;
+  portrait: string;
+}
+
+export const ZONE_NAMES: Record<AttackZone, string> = {
+  1: 'Голова',
+  2: 'Грудь',
+  3: 'Живот',
+  4: 'Ноги',
+};
+
+export const ALL_ZONES: AttackZone[] = [1, 2, 3, 4];
+
+export const SLOT_NAMES: Record<EquipSlot, string> = {
+  weapon: 'Оружие',
+  shield: 'Щит',
+  head: 'Голова',
+  chest: 'Грудь',
+  waist: 'Живот',
+  legs: 'Ноги',
+};
+
+export interface CharacterStats {
+  strength: number;
+  dexterity: number;
+  intuition: number;
+  intelligence: number;
+}
+
+export type ArmorByZone = Record<AttackZone, number>;
+
+export interface DerivedStats {
+  maxHp: number;
+  maxSpirit: number;
+  minDamage: number;
+  maxDamage: number;
+  armor: ArmorByZone;
+  critChance: number;
+  dodgeChance: number;
+  parryChance: number;
+  weaponMastery: number;
+  /** Множитель урона от фракции (допущение). */
+  damageMultiplier: number;
+}
+
+export type ItemKind = 'weapon' | 'armor' | 'shield' | 'consumable' | 'quest';
+export type EquipSlot = 'weapon' | 'shield' | 'head' | 'chest' | 'waist' | 'legs';
+
+export interface ItemRequirements {
+  level?: number;
+  stats?: Partial<CharacterStats>;
+}
+
+export interface ItemBonus {
+  strength?: number;
+  dexterity?: number;
+  intuition?: number;
+  intelligence?: number;
+  maxHp?: number;
+  maxSpirit?: number;
+  critChance?: number;
+  dodgeChance?: number;
+  parryChance?: number;
+}
+
+export interface ItemDef {
+  id: string;
+  name: string;
+  /** Путь к иконке предмета (PNG с прозрачностью). Нет — используется эмодзи-заглушка. */
+  icon?: string;
+  kind: ItemKind;
+  slot?: EquipSlot;
+  /** Класс оружия: pistol, revolver, shotgun, rifle, assault, machinegun, sniper, crossbow, flamethrower, railgun... */
+  weaponClass?: string;
+  damageMin?: number;
+  damageMax?: number;
+  armor?: Partial<ArmorByZone>;
+  bonuses?: ItemBonus;
+  price: number;
+  sellPrice: number;
+  durability: number;
+  maxDurability: number;
+  quality: number;
+  requirements?: ItemRequirements;
+  description: string;
+  /** Для расходников: эффект. */
+  use?: { hp?: number; spirit?: number };
+  /** id улучшенного варианта (цепочка улучшения). */
+  upgradesTo?: string;
+  /** Стоимость улучшения до upgradesTo (крышки, допущение). */
+  upgradeCost?: number;
+}
+
+export interface InventoryItem extends ItemDef {
+  uid: string;
+}
+
+export type EquipmentState = Partial<Record<EquipSlot, InventoryItem>>;
+
+export interface ActiveEffect {
+  id: string;
+  name: string;
+  turnsLeft: number;
+  value: number;
+  kind: 'dot' | 'buff' | 'debuff' | 'hot';
+}
+
+export interface AbilityDef {
+  id: string;
+  name: string;
+  description: string;
+  spiritCost: number;
+  kind: 'damage' | 'heal' | 'bleed' | 'guard' | 'weaken' | 'stun' | 'focus';
+  value: number;
+  turns?: number;
+}
+
+export interface ComboStep {
+  attackZone: AttackZone;
+  multiplier: number;
+  needDamage?: boolean;
+  effectId?: string;
+  effectTurns?: number;
+  effectValue?: number;
+}
+
+export interface ComboDef {
+  id: string;
+  name: string;
+  description: string;
+  spiritCost: number;
+  steps: ComboStep[];
+}
+
+export interface BossPhaseDef {
+  /** Допущение: фаза 2 включается, когда HP противника ≤ phaseAt × maxHp. */
+  phaseAt: number;
+  phase2: {
+    damageBonus: number;
+    armorBonus: number;
+    message: string;
+  };
+}
+
+export interface EnemyDef {
+  id: string;
+  name: string;
+  /** Путь к спрайту противника (PNG с прозрачностью). Нет — используется эмодзи-заглушка. */
+  icon?: string;
+  description: string;
+  level: number;
+  maxHp: number;
+  maxSpirit: number;
+  stats: CharacterStats;
+  minDamage: number;
+  maxDamage: number;
+  armor: ArmorByZone;
+  critChance: number;
+  dodgeChance: number;
+  parryChance: number;
+  weaponMastery: number;
+  behavior: EnemyBehavior;
+  abilities: string[];
+  rewards: { exp: number; gold: number; itemId?: string };
+  /** Признак босса с второй фазой (допущение по параметрам). */
+  boss?: BossPhaseDef;
+}
+
+export interface LocationDef {
+  id: string;
+  name: string;
+  description: string;
+  /** CSS-фон локации (собственный градиент). */
+  background: string;
+  /** Фоновые изображения локации (landscape/portrait); при наличии заменяют градиент сцены. */
+  backgrounds?: SceneBackgrounds;
+  enemies: string[];
+  neighbors: { id: string; seconds: number }[];
+  buildingIds: string[];
+  /** NPC, доступные в локации. */
+  npcs: string[];
+  /** Рекомендуемый диапазон уровней локации. */
+  levelRange: LevelRange;
+  /** Город, к которому приписана городская локация (у трактов не задан). */
+  cityId?: string;
+  /** Подземелья, вход в которые есть в этой локации. */
+  dungeonIds?: string[];
+  /** Координата узла на карте мира: проценты от контейнера. */
+  mapX: number;
+  mapY: number;
+  /** Тип узла карты. */
+  nodeKind: 'city' | 'wild' | 'inner';
+}
+
+export interface CityDef {
+  id: string;
+  name: string;
+  description: string;
+  /** CSS-фон экрана города. */
+  background: string;
+  /** Фоновые изображения города (landscape/portrait). */
+  backgrounds?: SceneBackgrounds;
+  levelRange: LevelRange;
+  /** Главная локация города (хаб с NPC/скупщиком). */
+  hubLocationId: string;
+  /** Все локации, относящиеся к городу. */
+  locationIds: string[];
+  /** Подземелья города. */
+  dungeonIds: string[];
+  /** Координаты города на карте мира (равносторонний треугольник), проценты. */
+  mapX: number;
+  mapY: number;
+}
+
+export interface DungeonDef {
+  id: string;
+  name: string;
+  description: string;
+  /** Фоновые изображения подземелья (landscape/portrait). */
+  backgrounds?: SceneBackgrounds;
+  /** Город-владелец подземелья. */
+  cityId: string;
+  /** Локация, в которой расположен вход. */
+  locationId: string;
+  levelRange: LevelRange;
+  floors: number;
+  roomsPerFloor: number;
+  bossId: string;
+  /** Противники боевых комнат (по этажам берётся по кругу из пула). */
+  enemyPool: string[];
+  /** Координаты входа на экране города, проценты. */
+  mapX: number;
+  mapY: number;
+}
+
+export interface TravelState {
+  fromId: string;
+  toId: string;
+  startedAt: number;
+  endsAt: number;
+}
+
+export type NpcRole = 'trader' | 'quest' | 'healer';
+
+export type QuestType = 'kill' | 'fetch' | 'visit';
+
+export interface QuestRewards {
+  exp: number;
+  gold: number;
+  itemId?: string;
+}
+
+export interface QuestDef {
+  id: string;
+  npcId: string;
+  type: QuestType;
+  title: string;
+  description: string;
+  /** Цель: id противника, предмета или NPC в зависимости от типа. */
+  target: string;
+  count: number;
+  dialogue: string[];
+  rewards: QuestRewards;
+}
+
+export interface QuestState {
+  id: string;
+  status: 'active' | 'completed' | 'rewarded';
+  progress: number;
+}
+
+export interface DungeonState {
+  /** id подземелья (dungeon_bunker / dungeon_salt_mines / dungeon_factory / dungeon_abyss). */
+  dungeonId: string;
+  seed: number;
+  floor: number;
+  roomIndex: number;
+  /** Ключи пройденных комнат вида 'f<floor>r<roomIndex>'. */
+  resolved: string[];
+}
+
+export type DungeonRoomKind = 'combat' | 'chest' | 'hazard' | 'rest' | 'boss';
+
+export interface DungeonRoomDef {
+  kind: DungeonRoomKind;
+  enemyId?: string;
+}
+
+export interface CharacterState {
+  name: string;
+  faction: Faction;
+  avatarIndex: number;
+  level: number;
+  exp: number;
+  stats: CharacterStats;
+  freePoints: number;
+  hp: number;
+  spirit: number;
+  /** Временная метка последнего пересчёта естественного восстановления HP. */
+  hpUpdatedAt: number;
+}
+
+export interface GameState {
+  version: number;
+  savedAt: number;
+  character: CharacterState;
+  inventory: InventoryItem[];
+  equipment: EquipmentState;
+  locationId: string;
+  /** Активный переход между локациями. */
+  travel: TravelState | null;
+  /** Внутреннее имя ресурса осталось gold; в интерфейсе отображается как «Крышки». */
+  gold: number;
+  quests: QuestState[];
+  dungeon: DungeonState | null;
+  settings: { sound: boolean };
+}
+
+// ---------- Бой ----------
+
+export interface Combatant {
+  name: string;
+  level: number;
+  hp: number;
+  maxHp: number;
+  spirit: number;
+  maxSpirit: number;
+  minDamage: number;
+  maxDamage: number;
+  armor: ArmorByZone;
+  critChance: number;
+  dodgeChance: number;
+  parryChance: number;
+  weaponMastery: number;
+  damageMultiplier: number;
+  effects: ActiveEffect[];
+  /** Доступные способности (для противника — список из EnemyDef.abilities). */
+  abilities: string[];
+}
+
+export type LogTone = 'normal' | 'damage' | 'heal' | 'crit' | 'effect' | 'system';
+
+export interface LogEntry {
+  id: number;
+  turn: number;
+  text: string;
+  tone: LogTone;
+}
+
+export interface TurnHistory {
+  playerAttackZones: AttackZone[];
+  playerDefenseZones: AttackZone[];
+  enemyAttackZones: AttackZone[];
+  enemyDefenseZones: AttackZone[];
+}
+
+export interface BattleRewards {
+  exp: number;
+  gold: number;
+  itemId?: string;
+}
+
+export interface BattleState {
+  player: Combatant;
+  enemy: Combatant;
+  enemyId: string;
+  behavior: EnemyBehavior;
+  turn: number;
+  status: 'ongoing' | 'victory' | 'defeat' | 'draw';
+  /** Текущая фаза босса (1 — обычная, 2 — усиленная). */
+  bossPhase: 1 | 2;
+  log: LogEntry[];
+  history: TurnHistory[];
+  rewards: BattleRewards;
+}
+
+export interface PlayerAction {
+  attackZones: AttackZone[];
+  defenseZones: AttackZone[];
+  abilityId?: string;
+  comboId?: string;
+}
+
+export interface AiAction {
+  attackZones: AttackZone[];
+  defenseZones: AttackZone[];
+  abilityId?: string;
+}
+
+export interface Rng {
+  next(): number;
+  int(min: number, max: number): number;
+  chance(p: number): boolean;
+}
+
+// ---------- Псевдонимы предметной области (имена из ТЗ) ----------
+
+/** Сохранённое состояние игры (SaveSchema). */
+export type SaveSchema = GameState;
+/** Персонаж игрока. */
+export type Player = CharacterState;
+export type Character = CharacterState;
+export type Item = ItemDef;
+export type Ability = AbilityDef;
+export type Enemy = EnemyDef;
+export type Location = LocationDef;
+export type City = CityDef;

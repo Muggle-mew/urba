@@ -1,0 +1,543 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  BALANCE,
+  CITY_BY_ID,
+  DUNGEON_BY_ID,
+  ENEMY_BY_ID,
+  LOCATION_BY_ID,
+  NPC_BY_ID,
+  STARTING_RESOURCES,
+  getItemDef,
+} from '@urba/shared';
+import type { BattleRewards, BattleState, EnemyDef, GameState, InventoryItem, PlayerAction } from '@urba/shared';
+import {
+  addItemById,
+  advanceRoom,
+  applyDefeat,
+  applyRecovery,
+  applyXp,
+  canDropRewardItem,
+  createBattle,
+  createRng,
+  enterDungeon,
+  exitDungeon,
+  isNeighbor,
+  levelWarning,
+  locationDungeons,
+  markRoomResolved,
+  onEnemyKilled,
+  onTalkToNpc,
+  resolveTravel,
+  resolveTurn,
+  startTravel,
+} from '@urba/engine';
+import { APP_CONFIG } from '../config/appConfig';
+import { createGameRepository } from '../repositories';
+import { BattleScreen } from './BattleScreen';
+import { CityScreen } from './CityScreen';
+import { CreateScreen } from './CreateScreen';
+import { DungeonScreen } from './DungeonScreen';
+import { InventoryScreen } from './InventoryScreen';
+import { LocationScreen } from './LocationScreen';
+import { NpcDialogScreen } from './NpcDialogScreen';
+import { WorldMapScreen } from './WorldMapScreen';
+import { playSound } from './sound';
+
+type Screen = 'create' | 'location' | 'battle' | 'inventory' | 'npc' | 'dungeon' | 'map' | 'city';
+type BattleSource = 'location' | 'dungeon';
+
+/** Репозиторий выбирается по конфигу (пока всегда Local). Клиент работает только через интерфейс. */
+const repository = createGameRepository(APP_CONFIG.repository);
+
+let uidCounter = 0;
+function nextUid(): string {
+  uidCounter += 1;
+  return `it_${Date.now()}_${uidCounter}`;
+}
+
+/** Догоняющее завершение перехода и восстановление HP после загрузки. */
+function prepareLoadedState(loaded: GameState): GameState {
+  const now = Date.now();
+  const travelRes = resolveTravel(loaded, now);
+  return applyRecovery(travelRes.state, now);
+}
+
+export interface BattleSummary {
+  status: BattleState['status'];
+  rewards: BattleRewards;
+  goldLost: number;
+  leveledUp: number[];
+  itemName?: string;
+}
+
+export default function App() {
+  const [game, setGame] = useState<GameState | null>(null);
+  const [ready, setReady] = useState(false);
+  const [screen, setScreen] = useState<Screen>('create');
+  const [battle, setBattle] = useState<BattleState | null>(null);
+  const [battleSource, setBattleSource] = useState<BattleSource>('location');
+  const [banner, setBanner] = useState<string | null>(null);
+  const [battleSummary, setBattleSummary] = useState<BattleSummary | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [activeNpcId, setActiveNpcId] = useState<string | null>(null);
+  const [mapSelected, setMapSelected] = useState<string>('');
+  const [cityId, setCityId] = useState<string | null>(null);
+
+  // Загрузка через GameRepository (асинхронный интерфейс — задел под RemoteGameRepository).
+  useEffect(() => {
+    let cancelled = false;
+    repository
+      .load()
+      .then((loaded) => {
+        if (cancelled) return;
+        const prepared = loaded ? prepareLoadedState(loaded) : null;
+        setGame(prepared);
+        setScreen(prepared ? (prepared.dungeon ? 'dungeon' : 'location') : 'create');
+        setReady(true);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        console.warn('Не удалось загрузить сохранение:', e);
+        setReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const commit = useCallback((next: GameState) => {
+    const stamped = { ...next, savedAt: Date.now() };
+    setGame(stamped);
+    void repository.save(stamped);
+  }, []);
+
+  // Тикер: раз в секунду завершает переход, начисляет восстановление HP и сохраняет состояние.
+  useEffect(() => {
+    if (!ready || !game || screen === 'create' || screen === 'battle') return;
+    const tick = () => {
+      const now = Date.now();
+      let next = game;
+      const travelRes = resolveTravel(next, now);
+      if (travelRes.arrived) {
+        next = travelRes.state;
+        setBanner(`Вы прибыли в «${LOCATION_BY_ID[next.locationId]?.name ?? next.locationId}».`);
+        playSound('travel', next.settings.sound);
+      } else if (travelRes.state !== next) {
+        next = travelRes.state;
+      }
+      const recovered = applyRecovery(next, now);
+      if (recovered !== next) next = recovered;
+      if (next !== game) commit(next);
+    };
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [game, screen, commit, ready]);
+
+  const handleCreated = (state: GameState) => {
+    commit(state);
+    setScreen('location');
+    setBanner('Добро пожаловать в пустошь! Загляните в инвентарь и примерьте снаряжение.');
+  };
+
+  const handleToggleSound = () => {
+    if (!game) return;
+    const next = { ...game, settings: { ...game.settings, sound: !game.settings.sound } };
+    commit(next);
+    if (next.settings.sound) playSound('click', true);
+  };
+
+  const handleStartBattle = (enemy: EnemyDef) => {
+    if (!game) return;
+    if (game.travel) {
+      setError('Сначала завершите переход.');
+      return;
+    }
+    const seed = (Date.now() ^ Math.floor(Math.random() * 1_000_000_007)) >>> 0;
+    setBattle(createBattle(game, enemy.id, seed));
+    setBattleSource('location');
+    setBattleSummary(null);
+    setError(null);
+    playSound('click', game.settings.sound);
+    setScreen('battle');
+  };
+
+  const handleStartDungeonBattle = (enemyId: string) => {
+    if (!game) return;
+    if (!game.dungeon) {
+      setError('Вы не в подземелье.');
+      return;
+    }
+    if (!ENEMY_BY_ID[enemyId]) {
+      setError('Неизвестный противник.');
+      return;
+    }
+    const seed = (Date.now() ^ Math.floor(Math.random() * 1_000_000_007)) >>> 0;
+    setBattle(createBattle(game, enemyId, seed));
+    setBattleSource('dungeon');
+    setBattleSummary(null);
+    setError(null);
+    playSound('click', game.settings.sound);
+    setScreen('battle');
+  };
+
+  const handleTurn = (action: PlayerAction) => {
+    if (!battle || !game) return;
+    const seed = (Date.now() ^ Math.floor(Math.random() * 1_000_000_007)) >>> 0;
+    const next = resolveTurn(battle, action, createRng(seed));
+    const sound = game.settings.sound;
+    setBattle(next);
+    if (next.player.hp < battle.player.hp) playSound('hit', sound);
+    else if (next.enemy.hp < battle.enemy.hp) playSound('hit', sound);
+    else playSound('click', sound);
+    if (next.status === 'ongoing') return;
+
+    let g: GameState = {
+      ...game,
+      character: {
+        ...game.character,
+        hp: Math.max(0, next.player.hp),
+        spirit: next.player.spirit,
+        // Восстановление вне боя отсчитывается от окончания схватки.
+        hpUpdatedAt: Date.now(),
+      },
+    };
+    let leveledUp: number[] = [];
+    let goldLost = 0;
+    let itemName: string | undefined;
+    const rewards: BattleRewards = { ...next.rewards };
+
+    if (next.status === 'victory') {
+      const expRes = applyXp(g, rewards.exp);
+      g = expRes.state;
+      leveledUp = expRes.leveledUp;
+      g = { ...g, gold: g.gold + rewards.gold };
+      // Квестовые предметы падают только под активное задание; без него награда-предмет не выдаётся.
+      if (rewards.itemId && !canDropRewardItem(g, rewards.itemId)) {
+        rewards.itemId = undefined;
+      }
+      if (rewards.itemId) {
+        const def = getItemDef(rewards.itemId);
+        if (def) {
+          const inv: InventoryItem[] = [...g.inventory];
+          g = { ...g, inventory: inv };
+          if (addItemById(g, def, nextUid())) {
+            itemName = def.name;
+          } else {
+            // Сумка полна — предмет не выдан.
+            itemName = undefined;
+          }
+        }
+      }
+      // Прогресс заданий на убийство.
+      g = onEnemyKilled(g, battle.enemyId);
+      let bossDefeated = false;
+      if (battleSource === 'dungeon' && g.dungeon) {
+        g = markRoomResolved(g);
+        const dungeonDef = g.dungeon ? DUNGEON_BY_ID[g.dungeon.dungeonId] : undefined;
+        if (dungeonDef && battle.enemyId === dungeonDef.bossId) {
+          const adv = advanceRoom(g);
+          g = adv.state;
+          bossDefeated = true;
+        }
+      }
+      if (bossDefeated) {
+        setBanner('Подземелье пройдено! Псионик-Владыка повержен.');
+      } else if (leveledUp.length > 0) {
+        const pts = leveledUp.length * BALANCE.progression.pointsPerLevel;
+        setBanner(`Уровень ${g.character.level}! +${pts} ${pointsWord(pts)} характеристик. Откройте инвентарь, чтобы распределить очки.`);
+      } else if (battleSource === 'dungeon') {
+        setBanner('Победа! Комната пройдена — можно идти дальше.');
+      } else {
+        setBanner('Победа! Награда получена — загляните к смотрителю, если взяли задание.');
+      }
+      playSound(leveledUp.length > 0 ? 'levelup' : 'victory', sound);
+    } else if (next.status === 'defeat') {
+      const derived = applyDefeat(g);
+      goldLost = g.gold - derived.gold;
+      g = derived;
+      setBanner(`Вы возродились в «${LOCATION_BY_ID[STARTING_RESOURCES.startLocationId]?.name ?? 'Убежище 12'}». Потеряно крышек: ${goldLost}.`);
+      playSound('defeat', sound);
+    }
+    commit(g);
+    setBattleSummary({ status: next.status, rewards, goldLost, leveledUp, itemName });
+  };
+
+  const handleLeaveBattle = () => {
+    const src = battleSource;
+    setBattle(null);
+    setBattleSource('location');
+    setBattleSummary(null);
+    if (src === 'dungeon' && game?.dungeon) {
+      setScreen('dungeon');
+    } else {
+      setScreen('location');
+    }
+  };
+
+  const handleEnterDungeon = (dungeonId: string) => {
+    if (!game) return;
+    if (game.travel) {
+      setError('Сначала завершите переход.');
+      return;
+    }
+    const allowed = locationDungeons(game.locationId).some((d) => d.id === dungeonId);
+    if (!allowed) {
+      const d = DUNGEON_BY_ID[dungeonId];
+      const entrance = d ? LOCATION_BY_ID[d.locationId] : undefined;
+      setError(
+        d
+          ? `Вход в подземелье «${d.name}» находится в локации «${entrance?.name ?? d.locationId}».`
+          : 'Подземелье недоступно.',
+      );
+      setScreen('location');
+      return;
+    }
+    const next = enterDungeon(game, dungeonId);
+    commit(next);
+    setError(null);
+    setBanner(null);
+    playSound('travel', game.settings.sound);
+    setScreen('dungeon');
+  };
+
+  const handleExitDungeon = () => {
+    if (!game) return;
+    const backName = LOCATION_BY_ID[game.locationId]?.name ?? 'локацию';
+    commit(exitDungeon(game));
+    setScreen('location');
+    setBanner(`Вы покинули подземелье и вернулись в «${backName}».`);
+  };
+
+  const handleDungeonCompleted = () => {
+    setScreen('location');
+    setBanner('Подземелье пройдено! Псионик-Владыка повержен.');
+    if (game) playSound('victory', game.settings.sound);
+  };
+
+  const handleTravel = (toId: string) => {
+    if (!game) return;
+    if (game.travel) {
+      setError('Переход уже идёт — дождитесь прибытия.');
+      return;
+    }
+    const target = LOCATION_BY_ID[toId];
+    if (!target) {
+      setError('Локация недоступна.');
+      return;
+    }
+    try {
+      const next = startTravel(game, toId);
+      commit(next);
+      setError(null);
+      const warn = levelWarning(game.character.level, target.levelRange, target.name);
+      setBanner(`Вы отправились в «${target.name}». В пути — ${travelSecondsText(next)}.${warn ? ` ${warn}` : ''}`);
+      playSound('travel', game.settings.sound);
+      setScreen('location');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не удалось начать переход');
+    }
+  };
+
+  const handleTalkNpc = (npcId: string) => {
+    if (!game) return;
+    if (game.travel) {
+      setError('Сначала завершите переход.');
+      return;
+    }
+    if (!NPC_BY_ID[npcId]) {
+      setError('Собеседник недоступен.');
+      return;
+    }
+    const noted = onTalkToNpc(game, npcId);
+    if (noted !== game) commit(noted);
+    setActiveNpcId(npcId);
+    setScreen('npc');
+    setBanner(null);
+    setError(null);
+    playSound('click', game.settings.sound);
+  };
+
+  const handleOpenMap = () => {
+    if (!game) return;
+    setMapSelected(game.locationId);
+    setError(null);
+    setScreen('map');
+  };
+
+  const handleOpenCity = (id: string) => {
+    if (!CITY_BY_ID[id]) return;
+    setCityId(id);
+    setError(null);
+    setScreen('city');
+  };
+
+  const handleCityGoToLocation = (locationId: string) => {
+    if (!game) return;
+    if (locationId === game.locationId) {
+      setScreen('location');
+      return;
+    }
+    if (isNeighbor(game.locationId, locationId)) {
+      handleTravel(locationId);
+      return;
+    }
+    const target = LOCATION_BY_ID[locationId];
+    setError(`Нет прямой дороги в «${target?.name ?? locationId}» из текущей локации.`);
+  };
+
+  const handleReset = () => {
+    void repository.reset();
+    setGame(null);
+    setBattle(null);
+    setActiveNpcId(null);
+    setScreen('create');
+    setBanner(null);
+    setError(null);
+    setCityId(null);
+  };
+
+  if (!ready) {
+    return (
+      <div className="loading-screen">
+        <div className="loading-mark">✦</div>
+        <div>Загрузка пустоши…</div>
+      </div>
+    );
+  }
+
+  if (screen === 'create' || !game) {
+    return <CreateScreen onCreated={handleCreated} onReset={handleReset} hasSave={Boolean(game)} />;
+  }
+
+  if (screen === 'battle' && battle) {
+    return (
+      <BattleScreen
+        battle={battle}
+        game={game}
+        summary={battleSummary}
+        onTurn={handleTurn}
+        onClose={handleLeaveBattle}
+      />
+    );
+  }
+
+  if (screen === 'inventory') {
+    return (
+      <InventoryScreen
+        game={game}
+        onChange={commit}
+        onBack={() => setScreen('location')}
+      />
+    );
+  }
+
+  if (screen === 'dungeon' && game.dungeon) {
+    return (
+      <DungeonScreen
+        game={game}
+        banner={banner}
+        error={error}
+        onDismissBanner={() => setBanner(null)}
+        onClearError={() => setError(null)}
+        onChange={commit}
+        onStartBattle={handleStartDungeonBattle}
+        onExit={handleExitDungeon}
+        onCompleted={handleDungeonCompleted}
+      />
+    );
+  }
+
+  if (screen === 'map') {
+    return (
+      <WorldMapScreen
+        game={game}
+        selectedId={mapSelected || game.locationId}
+        banner={banner}
+        error={error}
+        onSelect={(id) => {
+          setMapSelected(id);
+          setError(null);
+        }}
+        onTravel={handleTravel}
+        onOpenCity={handleOpenCity}
+        onBack={() => setScreen('location')}
+        onOpenInventory={() => setScreen('inventory')}
+        onDismissBanner={() => setBanner(null)}
+        onClearError={() => setError(null)}
+      />
+    );
+  }
+
+  if (screen === 'city' && cityId && CITY_BY_ID[cityId]) {
+    return (
+      <CityScreen
+        game={game}
+        cityId={cityId}
+        banner={banner}
+        error={error}
+        onGoToLocation={handleCityGoToLocation}
+        onEnterDungeon={(dungeonId) => {
+          const d = DUNGEON_BY_ID[dungeonId];
+          if (d && d.locationId === game.locationId) handleEnterDungeon(dungeonId);
+          else
+            setError(
+              d
+                ? `Вход в подземелье «${d.name}» находится в локации «${LOCATION_BY_ID[d.locationId]?.name ?? d.locationId}». Сначала доберитесь туда.`
+                : 'Подземелье недоступно.',
+            );
+        }}
+        onBackToMap={handleOpenMap}
+        onOpenInventory={() => setScreen('inventory')}
+        onDismissBanner={() => setBanner(null)}
+        onClearError={() => setError(null)}
+      />
+    );
+  }
+
+  if (screen === 'npc' && activeNpcId && NPC_BY_ID[activeNpcId]) {
+    return (
+      <NpcDialogScreen
+        game={game}
+        npc={NPC_BY_ID[activeNpcId]}
+        onChange={commit}
+        onBack={() => {
+          setActiveNpcId(null);
+          setScreen('location');
+        }}
+      />
+    );
+  }
+
+  return (
+    <LocationScreen
+      game={game}
+      banner={banner}
+      error={error}
+      onDismissBanner={() => setBanner(null)}
+      onClearError={() => setError(null)}
+      enemyById={(id) => ENEMY_BY_ID[id]}
+      onStartBattle={handleStartBattle}
+      onOpenInventory={() => setScreen('inventory')}
+      onTalkNpc={handleTalkNpc}
+      onTravel={handleTravel}
+      onEnterDungeon={handleEnterDungeon}
+      onOpenMap={handleOpenMap}
+      onOpenCity={handleOpenCity}
+      onToggleSound={handleToggleSound}
+      onReset={handleReset}
+    />
+  );
+}
+
+function pointsWord(n: number): string {
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) return 'очко';
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'очка';
+  return 'очков';
+}
+
+function travelSecondsText(state: GameState): string {
+  if (!state.travel) return '0 с';
+  return `${Math.max(1, Math.round((state.travel.endsAt - state.travel.startedAt) / 1000))} с`;
+}
