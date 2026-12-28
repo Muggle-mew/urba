@@ -173,3 +173,11 @@ EXIT: 0
 - Собран релиз: `release/urba-static/` (`index.html`, `assets/` с бандлом, 42 фона, 24 иконки, 9 спрайтов, 20 миниатюр, `favicon.svg`) и архив `release/urba-playtest.zip` (≈7,8 МБ).
 - Проверка переносимости: статический сервер (python http.server) на `http://localhost:4188` с релизом в подпапке `/urba-static/`; e2e с `E2E_BASE=http://localhost:4188/urba-static/` — **13/13 PASS**, `console errors: 0`. Повторный прогон в корне (`http://localhost:4173/`) — 13/13 PASS. Юнит-тесты — 116 passed.
 - Инструкция для пользователя: `docs/deploy.md` (Netlify Drop, Cloudflare Pages, GitHub Pages, itch.io, временный туннель; ограничения: сохранения локальные, мультиплеера нет).
+
+## Публикация на GitHub Pages
+
+- Репозиторий: <https://github.com/Muggle-mew/urba> (публичный; `main` — исходники, `gh-pages` — собранная статика из `release/urba-static`).
+- GitHub Pages включён для ветки `gh-pages`; сайт: **<https://muggle-mew.github.io/urba/>**.
+- Проверка живого сайта: Node-fetch — HTML 200 за 0,37 с, JS-бандл 411 800 Б за 0,65 с, фон города 133 876 Б за 0,46 с, спрайт 66 594 Б за 0,44 с, иконка 16 868 Б за 0,20 с (все 200). Полный e2e по публичному URL (`E2E_BASE=https://muggle-mew.github.io/urba/`) — **13/13 PASS**, `console errors: 0`, `EXIT: 0`; скриншоты 01–15 и `run-log.txt` в `docs/screenshots/` — из этого живого прогона.
+- Обнаружена и исправлена гонка в e2e C7/C10: проверка `currentSrc` фонового изображения выполнялась до завершения его загрузки на живом сайте; добавлено ожидание `img.complete && naturalWidth > 0`. После исправления — 13/13.
+- Ранее опробованный бесплатный ИИ-хостинг Netlify отдавал крупные файлы (JS 412 КБ, фоны 130–215 КБ, спрайты 46–67 КБ) крайне медленно/с таймаутами (52 КБ JS за 20 с) — от него отказались в пользу GitHub Pages, где всё грузится за доли секунды.

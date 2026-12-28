@@ -308,6 +308,14 @@ try {
   // ---------- 7. Карта мира и экран города ----------
   await page.getByRole('button', { name: 'Карта', exact: true }).click();
   await page.waitForSelector('.map-layout', { timeout: 5000 });
+  await page.waitForFunction(
+    () => {
+      const i = document.querySelector('.world-map-scene .scene-bg-img');
+      return Boolean(i && i.complete && i.naturalWidth > 0);
+    },
+    null,
+    { timeout: 10000 },
+  );
   await measureFit('Карта');
   const mapSprites = await page.locator('.world-map-scene .scene-sprite').count();
   const mapLabels = await page.locator('.world-map-scene .scene-sprite').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? ''));
@@ -404,6 +412,14 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload({ waitUntil: 'networkidle', timeout: 30000 });
   await page.waitForSelector('.dungeon-map', { timeout: 8000 });
+  await page.waitForFunction(
+    () => {
+      const i = document.querySelector('.scene-bg-img');
+      return Boolean(i && i.complete && i.naturalWidth > 0);
+    },
+    null,
+    { timeout: 10000 },
+  );
   const mobile = await page.evaluate(() => {
     const doc = document.documentElement;
     const btns = Array.from(document.querySelectorAll('.top-bar .btn, .dungeon-actions .btn, .dungeon-actions button')).filter(
