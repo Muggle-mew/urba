@@ -214,12 +214,16 @@ try {
   let prepText = '';
   let tutorialSeen = false;
   let persistence = null;
+  let firstRaiderFight;
   for (let attempt = 1; attempt <= 3; attempt++) {
     const inDungeonScreen = await page.locator('.dungeon-map').count();
     if (!inDungeonScreen) {
       // Клик по спрайту противника в сцене локации → окно подготовки → «В бой».
       const prep = await prepareBattleFromLocation('en_raider');
-      if (attempt === 1) prepText = prep;
+      if (attempt === 1) {
+        prepText = prep;
+        firstRaiderFight = await readSave();
+      }
       if (attempt === 1) {
         // Обучение первому бою: подсказка про блок/пробитие с числами видна до первого хода.
         const tut = await page.locator('.battle-tutorial').innerText().catch(() => '');
@@ -944,6 +948,46 @@ try {
     `${mobileBattleRows.map((r) => `${r.size}: ${r.didMove ? 'ход' : 'без хода'}, эффектов ${r.effectsVisible}, журнал ${r.logEntriesOpen}`).join('; ')}; кровотечение видно: ${mobileBleedSeen}; reload: ${mobilePersistOk}; кнопка: ${mobilePushOk}${mobileBattleProblems.length ? '; ' + mobileBattleProblems.join(' | ') : ''}`,
   );
 
+  // C18. Повторяем первый бой только в изолированном контексте этого запуска.
+  // 1 HP и кровотечение гарантируют поражение даже при уклонении. Свежий рейдер переживёт один выстрел.
+  const finishRaiderFight = async (save, status) => {
+    await page.evaluate((state) => window.localStorage.setItem('urba-save', JSON.stringify(state)), save);
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.locator('.battle-submit-bar button').click();
+    const card = page.locator('.result-' + status);
+    await card.waitFor({ timeout: 5000 });
+    return card.innerText();
+  };
+  const losing = structuredClone(firstRaiderFight);
+  losing.character.exp = 95;
+  losing.battle.player.hp = 1;
+  losing.battle.player.effects = [{ id: 'bleed', kind: 'dot', name: 'Кровотечение', value: 3, turnsLeft: 1 }];
+  const lossText = await finishRaiderFight(losing, 'defeat');
+  const lossSave = await readSave();
+  await shot('19-defeat-mobile');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await shot('20-defeat-desktop');
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForSelector('.location-scene-cell', { timeout: 5000 });
+  const reloadedLoss = await readSave();
+  const paidOnce = [lossSave, reloadedLoss].every((state) =>
+    state.battle === null && state.character.level === 2 && state.character.exp === 0 &&
+    state.character.freePoints === losing.character.freePoints + 2 && state.gold === 36 &&
+    JSON.stringify(state.inventory) === JSON.stringify(losing.inventory)
+  );
+  const draw = structuredClone(firstRaiderFight);
+  draw.battle.turn = 60;
+  await finishRaiderFight(draw, 'draw');
+  const drawn = await readSave();
+  check(
+    'C18',
+    'Поражение от рейдера: +5 опыта, уровень без лечения, штраф один раз после reload, ничья без наград',
+    lossText.includes('Опыт: +5') && lossText.includes('Новый уровень: 2') && lossText.includes('Потеряно крышек: 4') &&
+      lossSave.character.hp === Math.round(losing.battle.player.maxHp * 0.25) && paidOnce &&
+      drawn.character.exp === draw.character.exp && drawn.gold === draw.gold && drawn.battle === null,
+    `HP: ${lossSave.character.hp}, уровень: ${lossSave.character.level}, опыт: ${lossSave.character.exp}, после перезагрузки: ${reloadedLoss.character.exp}, ничья: ${drawn.character.exp}`,
+  );
+
   // ---------- 11. Консоль ----------
   check('C11', 'Консоль браузера без ошибок', consoleErrors.length === 0, `ошибок: ${consoleErrors.length}`);
 
@@ -978,7 +1022,7 @@ log(`console errors: ${consoleErrors.length}`);
 if (consoleErrors.length) for (const e of consoleErrors) log('  [console] ' + e);
 const failed = checks.filter((c) => !c.ok).length;
 log(`Итого: ${checks.length - failed} / ${checks.length} PASS`);
-if (failed > 0 || consoleErrors.length > 0 || checks.length < 17) exitCode = 1;
+if (failed > 0 || consoleErrors.length > 0 || checks.length < 18) exitCode = 1;
 log(`EXIT: ${exitCode}`);
 
 writeFileSync(join(SHOTS, 'run-log.txt'), lines.join('\n'), 'utf8');

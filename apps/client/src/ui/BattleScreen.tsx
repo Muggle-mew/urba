@@ -471,7 +471,17 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
               <>
                 <h2 className="result-title">Поражение</h2>
                 <p>Пустошь берёт своё. Вы возрождаетесь в «Убежище 12» с ослабленным здоровьем.</p>
-                {summary && <p>Потеряно крышек: {summary.goldLost}</p>}
+                {summary && (
+                  <ul className="result-list">
+                    <li>Опыт: +{summary.rewards.exp}</li>
+                    <li>Потеряно крышек: {summary.goldLost}</li>
+                    {summary.leveledUp.length > 0 && (
+                      <li className="result-levelup">
+                        Новый уровень: {summary.leveledUp.join(', ')}! Свободных очков: {game.character.freePoints}
+                      </li>
+                    )}
+                  </ul>
+                )}
               </>
             )}
             {battle.status === 'draw' && (
