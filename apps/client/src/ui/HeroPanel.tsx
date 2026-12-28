@@ -40,7 +40,7 @@ function kindLabel(item: ItemDef): string {
 }
 
 /** Строки характеристик предмета для подсказки: урон, броня по зонам, бонусы, применение, требования. */
-export function itemDetailLines(item: ItemDef): string[] {
+function itemDetailLines(item: ItemDef): string[] {
   const lines: string[] = [];
   if (item.kind === 'weapon' && item.damageMin !== undefined && item.damageMax !== undefined) {
     lines.push(`Урон: ${item.damageMin}–${item.damageMax}`);

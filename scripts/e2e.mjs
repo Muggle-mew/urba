@@ -174,10 +174,20 @@ try {
       await page.locator('[data-sprite-id="enemy:en_raider"]').click();
       await page.waitForSelector('.battle-panel', { timeout: 5000 });
       if (attempt === 1) {
-        // Выбираем вторую смежную зону атаки (Голова к Груди) и делаем первый ход.
+        // После способности и связки остаются выбранные зоны, но не сам приём.
         await page.locator('.zone-btn.attack').filter({ hasText: 'Голова' }).click();
-        await page.locator('.battle-panel button.btn-primary.btn-big').click();
-        await page.waitForTimeout(300);
+        const submit = page.locator('.battle-panel button.btn-primary.btn-big');
+        for (const name of ['Бронепластины', 'Разрывные очереди']) {
+          await page.locator('.combo-card').filter({ hasText: name }).click();
+          if (!(await submit.innerText()).includes(name)) throw new Error('Не выбран приём: ' + name);
+          await submit.click();
+          await page.getByRole('button', { name: 'Совершить ход', exact: true }).waitFor({ timeout: 3000 });
+          if (await page.locator('.combo-card.active').count() ||
+              (await page.locator('.zone-btn.attack.selected').count()) !== 2 ||
+              (await page.locator('.zone-btn.defense.selected').count()) !== 2) {
+            throw new Error('Ошибка сброса приёма или сохранения зон: ' + name);
+          }
+        }
         await measureFit('Бой');
         await shot('03-battle');
         // Сворачиваемый журнал боя: сворачиваем и разворачиваем.
