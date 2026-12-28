@@ -13,7 +13,7 @@ import type { BattleRewards, BattleState, EnemyDef, GameState, InventoryItem, Pl
 import {
   addItemById,
   advanceRoom,
-  applyDefeat,
+  applyDefeatWithXp,
   applyRecovery,
   applyXp,
   canDropRewardItem,
@@ -212,7 +212,7 @@ export default function App() {
   };
 
   const handleTurn = (action: PlayerAction) => {
-    if (!battle || !game) return;
+    if (!battle || battle.status !== 'ongoing' || !game) return;
     const seed = (Date.now() ^ Math.floor(Math.random() * 1_000_000_007)) >>> 0;
     const next = resolveTurn(battle, action, createRng(seed));
     const sound = game.settings.sound;
@@ -242,9 +242,10 @@ export default function App() {
     let leveledUp: number[] = [];
     let goldLost = 0;
     let itemName: string | undefined;
-    const rewards: BattleRewards = { ...next.rewards };
+    let rewards: BattleRewards = { exp: 0, gold: 0 };
 
     if (next.status === 'victory') {
+      rewards = { ...next.rewards };
       const expRes = applyXp(g, rewards.exp);
       g = expRes.state;
       leveledUp = expRes.leveledUp;
@@ -290,9 +291,11 @@ export default function App() {
       }
       playSound(leveledUp.length > 0 ? 'levelup' : 'victory', sound);
     } else if (next.status === 'defeat') {
-      const derived = applyDefeat(g);
-      goldLost = g.gold - derived.gold;
-      g = { ...derived, battle: null, battleSource: 'location' };
+      const result = applyDefeatWithXp(g, next.rewards.exp);
+      goldLost = g.gold - result.state.gold;
+      g = result.state;
+      rewards = result.rewards;
+      leveledUp = result.leveledUp;
       setBanner(`Вы возродились в «${LOCATION_BY_ID[STARTING_RESOURCES.startLocationId]?.name ?? 'Убежище 12'}». Потеряно крышек: ${goldLost}.`);
       playSound('defeat', sound);
     }
