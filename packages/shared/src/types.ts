@@ -265,6 +265,14 @@ export interface QuestRewards {
   itemId?: string;
 }
 
+/** Альтернативная награда-предмет: доступна, если основной предмет награды у героя уже есть. */
+export interface QuestRewardAlternative {
+  itemId: string;
+  count?: number;
+  /** Короткая подпись выбора (например, «в пустой слот»). */
+  hint?: string;
+}
+
 export interface QuestDef {
   id: string;
   npcId: string;
@@ -276,6 +284,8 @@ export interface QuestDef {
   count: number;
   dialogue: string[];
   rewards: QuestRewards;
+  /** Выбор награды вместо основного предмета, если он уже есть у героя (URBA-05). */
+  rewardAlternatives?: QuestRewardAlternative[];
 }
 
 export interface QuestState {
@@ -328,7 +338,15 @@ export interface GameState {
   gold: number;
   quests: QuestState[];
   dungeon: DungeonState | null;
-  settings: { sound: boolean };
+  /** Незавершённый бой: сохраняется после каждого хода, чтобы перезагрузка возвращала к следующему решению. */
+  battle?: BattleState | null;
+  /** Источник текущего боя: локация или подземелье. */
+  battleSource?: 'location' | 'dungeon';
+  settings: {
+    sound: boolean;
+    /** Первый бой завершён — обучающая подсказка про блок/пробитие больше не нужна. */
+    battleTutorialDone?: boolean;
+  };
 }
 
 // ---------- Бой ----------

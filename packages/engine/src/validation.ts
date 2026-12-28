@@ -131,6 +131,8 @@ export function migrate(raw: unknown): GameState | null {
       locationId: mapLocationId(legacy.locationId),
       travel,
       dungeon: mapDungeon(legacy.dungeon),
+      battle: null,
+      battleSource: 'location',
     };
     return validateSave(migrated) ? migrated : null;
   }

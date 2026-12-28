@@ -45,6 +45,31 @@ try {
     const t = await page.locator('.gold-badge').first().innerText();
     return Number(t.replace(/[^0-9]/g, ''));
   };
+  /** Текущее сохранение из localStorage (после commit() оно пишется синхронно). */
+  const readSave = async () => {
+    const raw = await page.evaluate(() => window.localStorage.getItem('urba-save'));
+    return raw ? JSON.parse(raw) : null;
+  };
+  /** Ждём загрузки фонового изображения сцены (на живом сайте картинка приходит с задержкой). */
+  const waitSceneBg = async () => {
+    await page.waitForFunction(
+      () => {
+        const i = document.querySelector('.scene-bg-img');
+        return Boolean(i && i.complete && i.naturalWidth > 0);
+      },
+      null,
+      { timeout: 10000 },
+    );
+  };
+  /** Вход в бой из локации: спрайт противника → окно подготовки (состояние героя и стимуляторы) → «В бой». */
+  const prepareBattleFromLocation = async (enemyId) => {
+    await page.locator(`[data-sprite-id="enemy:${enemyId}"]`).click();
+    await page.waitForSelector('.prebattle-modal', { timeout: 5000 });
+    const prepText = await page.locator('.prebattle-modal').innerText();
+    await page.getByRole('button', { name: 'В бой', exact: true }).click();
+    await page.waitForSelector('.battle-panel', { timeout: 5000 });
+    return prepText;
+  };
   /** Проверка «экран помещается в окно без прокрутки» (десктоп 1440×900). */
   const measureFit = async (label) => {
     const m = await page.evaluate(() => ({
@@ -75,7 +100,13 @@ try {
   const factionLine = await page.locator('.hero-faction').innerText();
   const sceneAtLocation = await page.locator('.location-scene-cell .interactive-scene').count();
   const equipSlots = await page.locator('.equip-slot').count();
+  // Чат-заглушка по умолчанию свёрнут в одну строку; разворачивается кнопкой и не даёт отправлять сообщения.
+  const chatCollapsed = await page.locator('.chat-panel.chat-collapsed').count();
+  const chatCollapsedBox = await page.locator('.chat-panel').boundingBox();
+  await page.locator('.chat-toggle').click();
   const chatStub = await page.locator('.chat-panel .chat-input').isDisabled();
+  await page.locator('.chat-toggle').click();
+  const chatCollapsedAgain = await page.locator('.chat-panel.chat-collapsed').count();
   // Подсказка по наведению на экипировку: урон/броня/прочность.
   await page.locator('.equip-slot').filter({ hasText: 'Ржавый пистолет' }).first().hover();
   await page.waitForTimeout(200);
@@ -93,14 +124,19 @@ try {
       factionLine.includes('Ковчег') &&
       sceneAtLocation === 1 &&
       equipSlots === 6 &&
+      chatCollapsed === 1 &&
+      chatCollapsedAgain === 1 &&
+      Boolean(chatCollapsedBox) &&
+      chatCollapsedBox.height <= 80 &&
       chatStub &&
       tooltipOk,
-    `${locTitle}, ${factionLine}, слотов: ${equipSlots}, подсказка экипировки: ${tooltipOk}`,
+    `${locTitle}, ${factionLine}, слотов: ${equipSlots}, чат свёрнут: ${chatCollapsedBox ? Math.round(chatCollapsedBox.height) : '?'}px, подсказка экипировки: ${tooltipOk}`,
   );
   await shot('02-location');
   await measureFit('Локация');
 
-  // Проверка пропорций десктопного макета: сцена 60%×60%, чат 60% под сценой, персонаж и задания справа.
+  // Проверка пропорций десктопного макета: сцена 60%×60%, персонаж справа на 60vh,
+  // задания на всю ширину под сценой и персонажем (текущая цель — выше), чат — свёрнутая строка внизу.
   const layout = await page.evaluate(() => {
     const r = (sel) => {
       const el = document.querySelector(sel);
@@ -123,17 +159,25 @@ try {
     layout.chat &&
     layout.hero &&
     layout.quests &&
+    layout.iw > 0 &&
+    layout.ih > 0 &&
     near(layout.scene.w, layout.iw * 0.6) &&
     near(layout.scene.h, layout.ih * 0.6) &&
     near(layout.scene.x, 0) &&
-    near(layout.chat.w, layout.iw * 0.6) &&
-    near(layout.chat.x, 0) &&
-    layout.chat.y >= layout.scene.bottom - 1 &&
-    layout.chat.y <= layout.scene.bottom + 30 &&
     near(layout.hero.x, layout.scene.right, 3) &&
-    near(layout.quests.x, layout.scene.right, 3) &&
-    layout.quests.y >= layout.hero.bottom - 2 &&
-    layout.quests.y <= layout.hero.bottom + 30;
+    near(layout.hero.w, layout.iw * 0.4, 3) &&
+    near(layout.hero.h, layout.ih * 0.6, 3) &&
+    near(layout.quests.x, 0, 3) &&
+    near(layout.quests.w, layout.iw, 4) &&
+    layout.quests.h >= 120 &&
+    layout.quests.y >= layout.scene.bottom - 2 &&
+    layout.quests.y <= layout.scene.bottom + 30 &&
+    near(layout.quests.y, layout.hero.bottom, 4) &&
+    near(layout.chat.x, 0, 3) &&
+    near(layout.chat.w, layout.iw, 4) &&
+    layout.chat.y >= layout.quests.bottom - 2 &&
+    near(layout.chat.bottom, layout.ih, 3) &&
+    layout.chat.h <= 80;
 
   // ---------- 2. Бой до победы ----------
   async function fightToEnd(maxTurns = 60) {
@@ -165,17 +209,43 @@ try {
   }
 
   let outcome = '';
+  let prepText = '';
+  let tutorialSeen = false;
+  let persistence = null;
   for (let attempt = 1; attempt <= 3; attempt++) {
     const inDungeonScreen = await page.locator('.dungeon-map').count();
     if (!inDungeonScreen) {
-      // Клик по спрайту противника в сцене локации.
-      await page.locator('[data-sprite-id="enemy:en_raider"]').click();
-      await page.waitForSelector('.battle-panel', { timeout: 5000 });
+      // Клик по спрайту противника в сцене локации → окно подготовки → «В бой».
+      const prep = await prepareBattleFromLocation('en_raider');
+      if (attempt === 1) prepText = prep;
       if (attempt === 1) {
-        // Выбираем вторую смежную зону атаки (Голова к Груди) и делаем первый ход.
+        // Обучение первому бою: подсказка про блок/пробитие с числами видна до первого хода.
+        const tut = await page.locator('.battle-tutorial').innerText().catch(() => '');
+        const tutLower = tut.toLowerCase();
+        tutorialSeen =
+          tutLower.includes('блок') &&
+          tutLower.includes('пробит') &&
+          tutLower.includes('брон') &&
+          tut.includes('Пример на этом противнике');
+        // Выбираем вторую смежную зону атаки (Голова к Груди), затем связку с кровотечением и делаем первый ход.
         await page.locator('.zone-btn.attack').filter({ hasText: 'Голова' }).click();
+        await page.locator('.combo-card').filter({ hasText: 'Разрывные очереди' }).first().click();
         await page.locator('.battle-panel button.btn-primary.btn-big').click();
-        await page.waitForTimeout(300);
+        await page.waitForTimeout(350);
+        let before = await readSave();
+        // Если первый выстрел связки не попал (уклонение), делаем ещё ходы, пока кровотечение не появится.
+        let tries = 0;
+        while (
+          before?.battle?.status === 'ongoing' &&
+          !before.battle.enemy.effects.some((e) => e.id === 'bleed') &&
+          tries < 3
+        ) {
+          await page.locator('.combo-card').filter({ hasText: 'Разрывные очереди' }).first().click();
+          await page.locator('.battle-panel button.btn-primary.btn-big').click();
+          await page.waitForTimeout(350);
+          before = await readSave();
+          tries += 1;
+        }
         await measureFit('Бой');
         await shot('03-battle');
         // Сворачиваемый журнал боя: сворачиваем и разворачиваем.
@@ -185,9 +255,40 @@ try {
         await logToggle.click();
         const expanded = (await page.locator('.battle-log').count()) === 1;
         log(`  журнал боя сворачивается: ${collapsed && expanded}`);
+
+        // ---- URBA-01: перезагрузка посреди боя не должна повторять ход или начислять лишний тик ----
+        const hadBleed = before?.battle?.enemy?.effects?.some((e) => e.id === 'bleed') === true;
+        await page.reload({ waitUntil: 'networkidle', timeout: 30000 });
+        await page.waitForSelector('.battle-panel', { timeout: 10000 });
+        const after = await readSave();
+        // textContent, а не innerText: .logo-sub в CSS отображается в верхнем регистре.
+        const turnLabel = (await page.locator('.logo-sub').textContent()) ?? '';
+        const playerBar = await page.locator('.fighter-card').first().locator('.bar-label').first().innerText();
+        const enemyBar = await page.locator('.fighter-card.enemy .bar-label').first().innerText();
+        await page.waitForTimeout(1200);
+        const afterWait = await readSave();
+        persistence = {
+          hadBleed,
+          turnOk: turnLabel.includes(`ход ${before?.battle?.turn}`) && after?.battle?.turn === before?.battle?.turn,
+          hpOk:
+            after?.battle?.player?.hp === before?.battle?.player?.hp &&
+            after?.battle?.enemy?.hp === before?.battle?.enemy?.hp &&
+            playerBar.startsWith(`${before?.battle?.player?.hp} /`) &&
+            enemyBar.startsWith(`${before?.battle?.enemy?.hp} /`),
+          spiritOk: after?.battle?.player?.spirit === before?.battle?.player?.spirit,
+          effectsOk:
+            JSON.stringify(after?.battle?.enemy?.effects ?? []) === JSON.stringify(before?.battle?.enemy?.effects ?? []),
+          logOk: after?.battle?.log?.length === before?.battle?.log?.length,
+          noRecovery:
+            afterWait?.battle?.player?.hp === after?.battle?.player?.hp &&
+            afterWait?.battle?.player?.spirit === after?.battle?.player?.spirit &&
+            afterWait?.battle?.enemy?.hp === after?.battle?.enemy?.hp,
+          tutorialAgain: (await page.locator('.battle-tutorial').count()) === 1,
+          statusOk: after?.battle?.status === 'ongoing',
+        };
       }
     }
-    outcome = await fightToEnd();
+    if (!outcome) outcome = await fightToEnd();
     if (outcome.includes('victory')) break;
     log(`  попытка ${attempt}: ${outcome}`);
     await page.getByRole('button', { name: 'Вернуться в локацию' }).click();
@@ -197,18 +298,50 @@ try {
   const victory = outcome.includes('victory');
   if (victory) {
     const victoryText = await page.locator('.result-card').innerText();
+    const victoryFlat = victoryText.replace(/\s+/g, ' ');
     await shot('04-victory');
-    check(
-      'C2',
-      'Бой: победа и награда (опыт/крышки), журнал сворачивается',
-      victoryText.includes('Опыт: +') && victoryText.includes('Крышки: +'),
-      victoryText.replace(/\s+/g, ' ').slice(0, 120),
-    );
+    const winSave = await readSave();
+    // Состояние героя и быстрый стимулятор в окне победы (URBA-08/18).
+    const victoryStateShown =
+      /здоровье \d+\/\d+ · заряд \d+\/\d+/.test(victoryFlat) && victoryText.includes('Здоровье вне боя');
+    const victoryOk =
+      victoryText.includes('Опыт: +') &&
+      victoryText.includes('Крышки: +') &&
+      victoryStateShown &&
+      prepText.includes('HP') &&
+      prepText.includes('заряд') &&
+      winSave?.battle === null;
     await page.getByRole('button', { name: 'Вернуться в локацию' }).click();
     await page.waitForSelector('.location-scene-cell', { timeout: 5000 });
+    const goldAfterWin = await gold();
+    // URBA-01: после победы (награда уже применена) перезагрузка не должна повторить награду или вернуть бой.
+    await page.reload({ waitUntil: 'networkidle', timeout: 30000 });
+    await page.waitForSelector('.location-scene-cell', { timeout: 10000 });
+    const goldAfterWinReload = await gold();
+    const afterWinSave = await readSave();
+    const noBattleAfterReload = (await page.locator('.battle-panel').count()) === 0;
+    const rewardOnceOk =
+      goldAfterWinReload === goldAfterWin &&
+      afterWinSave?.gold === winSave?.gold &&
+      afterWinSave?.inventory?.length === winSave?.inventory?.length &&
+      afterWinSave?.battle === null &&
+      noBattleAfterReload;
+    log(`  награда после перезагрузки: крышки ${winSave?.gold} → ${afterWinSave?.gold}, предметов ${winSave?.inventory?.length} → ${afterWinSave?.inventory?.length}, бой после reload: ${noBattleAfterReload}`);
+    check(
+      'C2',
+      'Бой: подготовка показывает HP/заряд и стимуляторы; победа и награда (опыт/крышки); перезагрузка после победы не выдаёт награду повторно',
+      victoryOk && rewardOnceOk,
+      `${victoryFlat.slice(0, 100)}; reload: награда один раз — ${rewardOnceOk}`,
+    );
   } else {
     check('C2', 'Бой: победа и награда', false, 'не удалось победить за 3 попытки: ' + outcome);
   }
+  check(
+    'C14',
+    'Сохранение боя: reload после хода возвращает тот же ход, HP, заряд, эффекты и журнал; лишнего тика и восстановления нет; обучение блок/пробитие показано',
+    Boolean(persistence) && Object.values(persistence).every(Boolean) && tutorialSeen,
+    persistence ? JSON.stringify(persistence) : 'нет данных (бой не начат)',
+  );
 
   // ---------- 3. Инвентарь ----------
   await page.getByRole('button', { name: 'Инвентарь', exact: true }).click();
@@ -236,7 +369,19 @@ try {
   }
   await page.waitForTimeout(200);
   await shot('05-inventory');
-  check('C3', 'Инвентарь: очко характеристики и экипировка', strAfter === strBefore + 1 && equippedTitle !== '', `Сила ${strBefore}→${strAfter}, экипировано: ${equippedTitle || '—'}`);
+  const invText = (await page.locator('.inventory-screen').innerText()).replace(/\s+/g, ' ');
+  // URBA-06/15/17: свободные очки, базовые статы + бонус экипировки, бонус фракции, «ед. заряда».
+  const invFeaturesOk =
+    invText.includes('от экипировки') &&
+    /Свободных очков: \d+/.test(invText) &&
+    invText.includes('Бонус фракции') &&
+    invText.includes('ед. заряда');
+  check(
+    'C3',
+    'Инвентарь: очко характеристики и экипировка; видны свободные очки, «+N от экипировки», бонус фракции и «ед. заряда»',
+    strAfter === strBefore + 1 && equippedTitle !== '' && invFeaturesOk,
+    `Сила ${strBefore}→${strAfter}, экипировано: ${equippedTitle || '—'}, статы/очки/фракция: ${invFeaturesOk}`,
+  );
   await page.getByRole('button', { name: 'К локации' }).click();
   await page.waitForSelector('.location-scene-cell', { timeout: 5000 });
 
@@ -244,8 +389,13 @@ try {
   await page.locator('[data-sprite-id="npc:npc_overseer"]').click();
   await page.waitForSelector('.npc-layout', { timeout: 5000 });
   await measureFit('Диалог NPC');
-  await page.getByRole('button', { name: 'Взять задание' }).first().click();
-  await page.waitForTimeout(250);
+  // Берём все три задания: «Сыворотка» понадобится ниже для проверки единого статуса «Готово к сдаче».
+  for (let i = 0; i < 5; i++) {
+    const takeBtn = page.getByRole('button', { name: 'Взять задание' });
+    if ((await takeBtn.count()) === 0) break;
+    await takeBtn.first().click();
+    await page.waitForTimeout(200);
+  }
   await shot('06-quest');
   const questAccepted = (await page.locator('.npc-layout').innerText()).includes('Выполняется');
   await page.getByRole('button', { name: '← В локацию' }).click();
@@ -264,14 +414,16 @@ try {
     qm.includes('свалка') &&
     qm.includes('ржавое поле') &&
     qm.includes('маршрут:') &&
-    qm.includes('крышек');
+    qm.includes('крышек') &&
+    qm.includes('подходящие') &&
+    qm.includes('смотритель мирон');
   await page.locator('.quest-modal').getByRole('button', { name: 'Понятно' }).click();
   await page.waitForTimeout(150);
   check(
     'C4',
-    'Задание взято у смотрителя, видно в панели; клик открывает детали с локациями и маршрутом',
-    questAccepted && questPanel.includes('Унять рейдеров') && questModalOk,
-    `панель: ${questPanel.replace(/\s+/g, ' ').slice(0, 60)}; модалка: ${questModalOk}`,
+    'Задания взяты у смотрителя (3), видны в панели с получателем; клик открывает детали с отсортированными целями и маршрутом',
+    questAccepted && questPanel.includes('Унять рейдеров') && questPanel.includes('Смотритель Мирон') && questModalOk,
+    `панель: ${questPanel.replace(/\s+/g, ' ').slice(0, 90)}; модалка: ${questModalOk}`,
   );
 
   // ---------- 5. Скупщик ----------
@@ -286,6 +438,78 @@ try {
   check('C5', 'Скупщик: покупка списывает крышки', goldAfterBuy < goldBeforeBuy, `${goldBeforeBuy}→${goldAfterBuy} 🪙, ${bannerText.replace(/\s+/g, ' ').slice(0, 50)}`);
   await page.getByRole('button', { name: '← В локацию' }).click();
   await page.waitForSelector('.location-scene-cell', { timeout: 5000 });
+
+  // ---------- 5b. URBA-05 / URBA-14: ампула → «Готово к сдаче» → выбор награды у Мирона ----------
+  // В реальной игре ампула выпадает с Дрона-стража при взятом задании «Сыворотка». Здесь задание уже взято,
+  // а ампулу кладём в сохранение; интерфейс должен сам показать «Готово к сдаче» и имя получателя.
+  const serumItem = {
+    id: 'q_serum',
+    name: 'Ампула сыворотки',
+    kind: 'quest',
+    price: 0,
+    sellPrice: 0,
+    durability: 1,
+    maxDurability: 1,
+    quality: 1,
+    description: 'Редкая ампула, найденная в сумерках пустоши. Может пригодиться медику.',
+    uid: 'e2e_serum',
+  };
+  await page.evaluate((item) => {
+    const raw = window.localStorage.getItem('urba-save');
+    if (!raw) return;
+    const s = JSON.parse(raw);
+    s.inventory = [...s.inventory, item];
+    window.localStorage.setItem('urba-save', JSON.stringify(s));
+  }, serumItem);
+  await page.reload({ waitUntil: 'networkidle', timeout: 30000 });
+  await page.waitForSelector('.location-scene-cell', { timeout: 8000 });
+  await waitSceneBg();
+  const serumReadyRow = (await page.locator('.quests-panel .quest-row-btn').filter({ hasText: 'Сыворотка' }).innerText())
+    .replace(/\s+/g, ' ')
+    .trim();
+  const overseerActive = await page
+    .locator('[data-sprite-id="npc:npc_overseer"]')
+    .evaluate((el) => el.classList.contains('active'));
+  await page.locator('[data-sprite-id="npc:npc_overseer"]').click();
+  await page.waitForSelector('.npc-layout', { timeout: 5000 });
+  await page.waitForTimeout(300);
+  const choiceButtons = await page
+    .locator('.quest-reward-options .btn')
+    .evaluateAll((els) => els.map((e) => (e.textContent ?? '').replace(/\s+/g, ' ').trim()));
+  const choiceText = (await page.locator('.quest-reward-choice').innerText().catch(() => '')).replace(/\s+/g, ' ');
+  await shot('19-reward-choice');
+  const goldBeforeTurnIn = await gold();
+  await page.locator('.quest-reward-options .btn').filter({ hasText: 'Самодельный бронещит' }).click();
+  await page.waitForTimeout(400);
+  const afterTurnIn = await readSave();
+  const turnInFlash = (await page.locator('.banner').first().innerText().catch(() => '')).replace(/\s+/g, ' ');
+  const choiceAfterTurnIn = await page.locator('.quest-reward-choice').count();
+  await page.getByRole('button', { name: '← В локацию' }).click();
+  await page.waitForSelector('.location-scene-cell', { timeout: 5000 });
+  const panelAfterTurnIn = (await page.locator('.quests-panel').innerText()).replace(/\s+/g, ' ');
+  const turnInOk =
+    serumReadyRow.includes('Готово к сдаче') &&
+    serumReadyRow.includes('Смотритель Мирон') &&
+    overseerActive &&
+    choiceButtons.length === 4 &&
+    choiceButtons.some((b) => b.includes('Самодельный бронещит')) &&
+    choiceButtons.some((b) => b.includes('Пылевой шлем')) &&
+    choiceText.includes('уже есть') &&
+    afterTurnIn?.quests?.find((q) => q.id === 'qst_serum')?.status === 'rewarded' &&
+    afterTurnIn.inventory.some((i) => i.id === 's_scrap_shield') &&
+    afterTurnIn.inventory.filter((i) => i.id === 'h_dust_helmet').length === 0 &&
+    afterTurnIn.inventory.filter((i) => i.id === 'q_serum').length === 0 &&
+    afterTurnIn.equipment?.head?.id === 'h_dust_helmet' &&
+    afterTurnIn.gold === goldBeforeTurnIn + 35 &&
+    choiceAfterTurnIn === 0 &&
+    !panelAfterTurnIn.includes('Сыворотка') &&
+    turnInFlash.includes('Самодельный бронещит');
+  check(
+    'C17',
+    'Задание-добыча: статус «Готово к сдаче» с получателем; у Мирона выбор награды, если шлем уже есть; выдан бронещит (шлем не продублирован), ампула забрана, +35 крышек, повторной сдачи нет',
+    turnInOk,
+    `строка: «${serumReadyRow}»; Мирон подсвечен: ${overseerActive}; варианты: ${choiceButtons.length}; награда: ${afterTurnIn?.inventory?.find((i) => i.id === 's_scrap_shield')?.name ?? '—'}; шлем надет: ${afterTurnIn?.equipment?.head?.id}; крышки ${goldBeforeTurnIn}→${afterTurnIn?.gold}; флеш: «${turnInFlash.slice(0, 50)}»`,
+  );
 
   // ---------- 6. Переход в Руины Старого города (10 с) ----------
   await page.locator('.travel-btn').filter({ hasText: 'Руины Старого города' }).click();
@@ -454,16 +678,265 @@ try {
     `overflow ${mobile.overflow}px, кнопок ${mobile.buttons}, мелких ${mobile.small.length}, сцена ${mobile.sceneWidth}px, фон portrait: ${mobile.bgSrc.includes('_portrait')}`,
   );
 
+  // ---------- 15. Мобильная локация: чат одной строкой, задания с получателем, сортировка целей ----------
+  await page.getByRole('button', { name: 'Покинуть подземелье' }).click();
+  await page.getByRole('button', { name: 'Да, выйти' }).click();
+  await page.waitForSelector('.location-scene-cell', { timeout: 8000 });
+  await waitSceneBg();
+  await page.waitForTimeout(300);
+  const mobileChatBox = await page.locator('.chat-panel').boundingBox();
+  const mobileChatCollapsed = (await page.locator('.chat-panel.chat-collapsed').count()) === 1;
+  await page.locator('.chat-toggle').click();
+  const mobileChatInputDisabled = await page.locator('.chat-panel .chat-input').isDisabled();
+  await page.locator('.chat-toggle').click();
+  const raidersRow = (await page.locator('.quests-panel .quest-row-btn').filter({ hasText: 'Унять рейдеров' }).innerText())
+    .replace(/\s+/g, ' ')
+    .trim();
+  const questsText = (await page.locator('.quests-panel').innerText()).replace(/\s+/g, ' ');
+  await page.locator('.quests-panel .quest-row-btn').filter({ hasText: 'Унять рейдеров' }).click();
+  await page.waitForSelector('.quest-modal', { timeout: 3000 });
+  const targets = await page
+    .locator('.quest-modal .quest-target')
+    .evaluateAll((els) => els.map((e) => (e.textContent ?? '').replace(/\s+/g, ' ').trim()));
+  const raidersModal = (await page.locator('.quest-modal').innerText()).replace(/\s+/g, ' ');
+  log('  цели «Унять рейдеров»: ' + targets.map((t) => t.slice(0, 52)).join(' | '));
+  await shot('16-mobile-quests');
+  await page.locator('.quest-modal').getByRole('button', { name: 'Понятно' }).click();
+  await page.waitForTimeout(150);
+  check(
+    'C15',
+    'Мобильная локация: чат свёрнут в одну строку; задания с получателем; цели отсортированы — подходящая по уровню и ближайшая первая; сданное задание скрыто из списка',
+    raidersRow.includes('Смотритель Мирон') &&
+      questsText.includes('Унять рейдеров') &&
+      questsText.includes('Весточка медику') &&
+      !questsText.includes('Сыворотка') &&
+      targets.length >= 2 &&
+      targets[0].includes('Убежище 12') &&
+      /~10 с/.test(targets[0]) &&
+      targets[0].includes('подходит по уровню') &&
+      targets[1].includes('Свалка') &&
+      /Сначала показаны подходящие/.test(raidersModal) &&
+      /Сдать задание: Смотритель Мирон/.test(raidersModal) &&
+      mobileChatCollapsed &&
+      mobileChatInputDisabled &&
+      Boolean(mobileChatBox) &&
+      mobileChatBox.height <= 80,
+    `строка: «${raidersRow}»; первая цель: ${targets[0]?.slice(0, 70)}; вторая: ${targets[1]?.slice(0, 30)}; чат: ${mobileChatBox ? Math.round(mobileChatBox.height) : '?'}px`,
+  );
+
+  // ---------- 16. Мобильный бой: сводка, вкладки, закреплённое действие, журнал, последняя карточка ----------
+  await page.locator('[data-sprite-id="enemy:en_psionic"]').click();
+  await page.waitForSelector('.prebattle-modal', { timeout: 5000 });
+  // Даём анимации появления модалки завершиться, чтобы скриншот и замеры были по итоговому состоянию.
+  await page.waitForTimeout(350);
+  const mobilePrep = (await page.locator('.prebattle-modal').innerText()).replace(/\s+/g, ' ');
+  // Перед боем при необходимости лечимся быстрым стимулятором прямо из окна подготовки.
+  for (let i = 0; i < 4; i++) {
+    const low = await page.evaluate(() => {
+      const raw = window.localStorage.getItem('urba-save');
+      const s = raw ? JSON.parse(raw) : null;
+      const card = document.querySelector('.prebattle-modal');
+      if (!s || !card) return false;
+      return s.character.hp < 60;
+    });
+    const healBtn = page.locator('.prebattle-modal .prebattle-item-btn').first();
+    if (!low || (await healBtn.count()) === 0) break;
+    await healBtn.click();
+    await page.waitForTimeout(200);
+  }
+  await shot('17-mobile-prebattle');
+  const mobilePrepShown = mobilePrep.includes('HP') && mobilePrep.includes('заряд');
+  await page.getByRole('button', { name: 'В бой', exact: true }).click();
+  await page.waitForSelector('.battle-panel', { timeout: 5000 });
+
+  const battleReport = {
+    summaryKey: async () =>
+      page.evaluate(() => {
+        const s = document.querySelector('.battle-mobile-summary');
+        return s ? s.innerText.replace(/\s+/g, ' ').trim() : '';
+      }),
+    snapshot: async () =>
+      page.evaluate(() => {
+        const rect = (sel) => {
+          const e = document.querySelector(sel);
+          if (!e) return null;
+          const r = e.getBoundingClientRect();
+          return { top: Math.round(r.top), bottom: Math.round(r.bottom), h: Math.round(r.height), x: Math.round(r.left) };
+        };
+        const vis = (sel) => {
+          const e = document.querySelector(sel);
+          if (!e) return false;
+          const r = e.getBoundingClientRect();
+          return e.getClientRects().length > 0 && r.height > 2 && r.width > 2;
+        };
+        const submit = document.querySelector('.battle-submit-bar button');
+        const tabs = Array.from(document.querySelectorAll('.battle-mobile-tabs button'));
+        return {
+          ih: window.innerHeight,
+          iw: window.innerWidth,
+          scrollY: Math.round(window.scrollY),
+          pageScroll: document.documentElement.scrollHeight - window.innerHeight,
+          summary: rect('.battle-mobile-summary'),
+          summaryText: (document.querySelector('.battle-mobile-summary')?.innerText ?? '').replace(/\s+/g, ' ').trim(),
+          submit: rect('.battle-submit-bar button'),
+          submitText: (submit?.textContent ?? '').trim(),
+          submitDisabled: submit?.disabled ?? true,
+          tabsCount: tabs.length,
+          tabsMinH: tabs.length ? Math.min(...tabs.map((b) => b.getBoundingClientRect().height)) : 0,
+          tabsVisible: tabs.every((b) => b.getClientRects().length > 0 && b.getBoundingClientRect().bottom <= window.innerHeight + 1),
+          activeTab: (document.querySelector('.battle-mobile-tabs button[aria-pressed="true"]')?.textContent ?? '').trim(),
+          logEntries: document.querySelectorAll('.battle-log .log-entry').length,
+          logVisible: vis('.battle-log'),
+          logPanelVisible: vis('.battle-log-panel'),
+          panelVisible: vis('.battle-panel'),
+          panelScrollVisible: vis('.battle-panel-scroll'),
+          zoneVisible: vis('.zone-picker'),
+          abilitiesVisible: vis('.battle-abilities'),
+          enemyStats: (document.querySelector('.battle-mobile-summary .m-sum-enemy .m-sum-stats')?.textContent ?? '').replace(/\s+/g, ' ').trim(),
+          playerStats: (document.querySelector('.battle-mobile-summary .m-sum-side:not(.m-sum-enemy) .m-sum-stats')?.textContent ?? '').replace(/\s+/g, ' ').trim(),
+          enemyEffects: Array.from(document.querySelectorAll('.battle-mobile-summary .m-sum-enemy .effect-chip')).map((e) => (e.textContent ?? '').trim()),
+          playerEffects: Array.from(document.querySelectorAll('.battle-mobile-summary .m-sum-side:not(.m-sum-enemy) .effect-chip')).map((e) => (e.textContent ?? '').trim()),
+        };
+      }),
+  };
+
+  const sizes = [
+    [390, 844],
+    [360, 800],
+    [433, 938],
+  ];
+  const mobileBattleRows = [];
+  const mobileBattleProblems = [];
+  let mobileBleedSeen = false;
+  for (const [w, h] of sizes) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(250);
+    // Вкладка «Приёмы» — активна по умолчанию; после смены размера возвращаемся на неё.
+    await page.locator('.battle-mobile-tabs').getByRole('button', { name: 'Приёмы', exact: true }).click();
+    // Ход: если кровотечения на противнике ещё нет и хватает заряда — связка «Разрывные очереди», иначе обычная атака.
+    const st0 = await readSave();
+    let didMove = false;
+    if (st0?.battle?.status === 'ongoing') {
+      // Связку с кровотечением используем на каждом ходе теста: так эффект с адресатом и сроком виден на каждом размере.
+      const wantBleed = st0.battle.player.spirit >= 5;
+      if (wantBleed) {
+        const card = page.locator('.battle-panel .combo-card').filter({ hasText: 'Разрывные очереди' }).first();
+        await card.scrollIntoViewIfNeeded();
+        await card.click();
+      }
+      const submitBtn = page.locator('.battle-submit-bar button');
+      if (await submitBtn.isEnabled()) {
+        const turnBefore = st0.battle.turn;
+        await submitBtn.click();
+        await page.waitForFunction(
+          (t) => {
+            const raw = window.localStorage.getItem('urba-save');
+            const s = raw ? JSON.parse(raw) : null;
+            return Boolean(s?.battle && (s.battle.turn !== t || s.battle.status !== 'ongoing'));
+          },
+          turnBefore,
+          { timeout: 4000 },
+        );
+        await page.waitForTimeout(200);
+        didMove = true;
+      }
+    }
+    // После хода снова вкладка «Приёмы» (боевые выборы сброшены — следующий ход обычная атака).
+    await page.locator('.battle-mobile-tabs').getByRole('button', { name: 'Приёмы', exact: true }).click();
+    await page.waitForTimeout(150);
+    const s = await battleReport.snapshot();
+    const st = await readSave();
+    if (st?.battle?.enemy?.effects?.some((e) => e.id === 'bleed')) mobileBleedSeen = true;
+    const row = {
+      size: `${w}×${h}`,
+      s,
+      didMove,
+      enemyEffectsData: st?.battle?.enemy?.effects?.length ?? 0,
+    };
+    mobileBattleRows.push(row);
+    const problems = [];
+    if (!s.summary) problems.push('нет сводки');
+    if (!s.summary || s.summary.top < 0 || s.summary.bottom > h + 1) problems.push('сводка вне экрана');
+    if (!s.submit || s.submit.bottom > h + 1 || s.submit.top < 0) problems.push('кнопка хода вне экрана');
+    if (!s.submit || s.submit.h < 44) problems.push('кнопка хода < 44px');
+    if (s.tabsCount !== 3 || s.tabsMinH < 44 || !s.tabsVisible) problems.push('вкладки');
+    if (s.scrollY !== 0 || s.pageScroll > 1) problems.push('страница прокручивается');
+    if (!/HP/.test(s.playerStats) || !/HP/.test(s.enemyStats) || !/Заряд/.test(s.playerStats)) problems.push('нет HP/заряда в сводке');
+    if (!/Прошлый ход: нанесено \d+ · получено \d+/.test(s.summaryText)) problems.push('нет итога прошлого хода');
+    if (!/Следующее действие: обычная атака · 0 ед\. заряда/.test(s.summaryText)) problems.push('нет строки следующего действия');
+    if (s.logVisible) problems.push('журнал виден на вкладке «Приёмы»');
+    if (!s.abilitiesVisible || s.zoneVisible) problems.push('вкладка «Приёмы» показывает лишнее');
+    // Последняя карточка приёмов доступна: прокручиваем область до последней.
+    const cards = page.locator('.battle-panel .combo-card');
+    const cardsCount = await cards.count();
+    const lastCard = cards.nth(cardsCount - 1);
+    await lastCard.scrollIntoViewIfNeeded();
+    const lastBox = await lastCard.boundingBox();
+    if (!lastBox || lastBox.y < 0 || lastBox.y + lastBox.height > h + 1) problems.push('последняя карточка недоступна');
+    const afterScroll = await battleReport.snapshot();
+    if (!afterScroll.submit || afterScroll.submit.bottom > h + 1) problems.push('кнопка ушла после прокрутки');
+    // Вкладка «Журнал»: полный журнал, сворачивание/разворачивание, кнопка хода остаётся закреплённой.
+    await page.locator('.battle-mobile-tabs').getByRole('button', { name: 'Журнал', exact: true }).click();
+    await page.waitForTimeout(200);
+    const j1 = await battleReport.snapshot();
+    if (!j1.logVisible || j1.logEntries < 2) problems.push('журнал не раскрыт');
+    if (!j1.submit || j1.submit.bottom > h + 1 || j1.submit.h < 44) problems.push('кнопка не закреплена в журнале');
+    if (j1.panelScrollVisible || j1.abilitiesVisible) problems.push('панель приёмов видна в журнале');
+    await page.locator('.log-toggle').first().click();
+    await page.waitForTimeout(150);
+    const j2 = await battleReport.snapshot();
+    if (j2.logVisible || j2.logEntries !== 0) problems.push('журнал не сворачивается');
+    if (!(await page.locator('.log-toggle').first().isVisible())) problems.push('кнопка журнала пропала');
+    if (!j2.submit || j2.submit.bottom > h + 1) problems.push('кнопка не закреплена в свёрнутом журнале');
+    await page.locator('.log-toggle').first().click();
+    await page.waitForTimeout(150);
+    const j3 = await battleReport.snapshot();
+    if (!j3.logVisible) problems.push('журнал не разворачивается обратно');
+    // Вкладка «Зоны»: выбор зон и закреплённая кнопка.
+    await page.locator('.battle-mobile-tabs').getByRole('button', { name: 'Зоны', exact: true }).click();
+    await page.waitForTimeout(150);
+    const z = await battleReport.snapshot();
+    if (!z.zoneVisible || z.abilitiesVisible) problems.push('вкладка «Зоны» показывает лишнее');
+    if (!z.submit || z.submit.bottom > h + 1) problems.push('кнопка не закреплена в зонах');
+    await shot(`18-mobile-battle-${w}x${h}`);
+    row.problems = problems;
+    row.lastCardY = lastBox ? Math.round(lastBox.y) : -1;
+    row.logEntriesOpen = j1.logEntries;
+    row.effectsVisible = s.enemyEffects.length + s.playerEffects.length;
+    if (problems.length) mobileBattleProblems.push(`${w}×${h}: ${problems.join(', ')}`);
+  }
+  // Сводка «Приёмов» после перезагрузки на мобильном: бой и кровотечение сохраняются, вкладка снова «Приёмы».
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload({ waitUntil: 'networkidle', timeout: 30000 });
+  await page.waitForSelector('.battle-panel', { timeout: 10000 });
+  const afterMobileReload = await readSave();
+  const mobileSummaryAfterReload = await battleReport.summaryKey();
+  const mobilePersistOk = afterMobileReload?.battle?.status === 'ongoing' && /Прошлый ход: нанесено/.test(mobileSummaryAfterReload);
+  const mobilePush = await page.locator('.battle-submit-bar button').boundingBox();
+  const mobilePushOk = Boolean(mobilePush) && mobilePush.y + mobilePush.height <= 844 + 1 && mobilePush.height >= 44;
+  log('  мобильный бой: ' + mobileBattleRows.map((r) => `${r.size}${r.problems.length ? ' [ошибки: ' + r.problems.join(', ') + ']' : ' ок'}`).join('; '));
+  check(
+    'C16',
+    'Мобильный бой 360×800 / 390×844 / 433×938: сводка (HP, заряд, эффекты с адресами и сроками, итог хода, следующее действие), вкладки «Зоны/Приёмы/Журнал», закреплённая кнопка, журнал сворачивается, последняя карточка доступна',
+    mobilePrepShown &&
+      mobileBattleProblems.length === 0 &&
+      mobileBattleRows.every((r) => r.didMove) &&
+      mobileBleedSeen &&
+      mobilePersistOk &&
+      mobilePushOk,
+    `${mobileBattleRows.map((r) => `${r.size}: ${r.didMove ? 'ход' : 'без хода'}, эффектов ${r.effectsVisible}, журнал ${r.logEntriesOpen}`).join('; ')}; кровотечение видно: ${mobileBleedSeen}; reload: ${mobilePersistOk}; кнопка: ${mobilePushOk}${mobileBattleProblems.length ? '; ' + mobileBattleProblems.join(' | ') : ''}`,
+  );
+
   // ---------- 11. Консоль ----------
   check('C11', 'Консоль браузера без ошибок', consoleErrors.length === 0, `ошибок: ${consoleErrors.length}`);
 
-  // ---------- 12. Десктопный макет: пропорции 60/60/60, персонаж и задания справа ----------
+  // ---------- 12. Десктопный макет: сцена 60%×60vh, персонаж справа, задания под сценой, чат одной строкой ----------
   check(
     'C12',
-    'Десктопный макет: сцена 60%×60vh от левого края, чат 60% под сценой, персонаж и задания справа',
+    'Десктопный макет: сцена 60%×60vh, персонаж 40%×60vh справа, задания на всю ширину под ними (текущая цель выше), чат свёрнут в одну строку в самом низу',
     Boolean(layoutOk),
     layout.scene && layout.chat && layout.hero && layout.quests
-      ? `сцена ${layout.scene.w}×${layout.scene.h}, чат ${layout.chat.w}×${layout.chat.h}, персонаж x=${layout.hero.x}, задания y=${layout.quests.y}`
+      ? `сцена ${layout.scene.w}×${layout.scene.h}, персонаж ${layout.hero.w}×${layout.hero.h} x=${layout.hero.x}, задания ${layout.quests.w}×${layout.quests.h} y=${layout.quests.y}, чат ${layout.chat.w}×${layout.chat.h} y=${layout.chat.y}`
       : 'элементы макета не найдены',
   );
 
@@ -488,7 +961,7 @@ log(`console errors: ${consoleErrors.length}`);
 if (consoleErrors.length) for (const e of consoleErrors) log('  [console] ' + e);
 const failed = checks.filter((c) => !c.ok).length;
 log(`Итого: ${checks.length - failed} / ${checks.length} PASS`);
-if (failed > 0 || consoleErrors.length > 0 || checks.length < 13) exitCode = 1;
+if (failed > 0 || consoleErrors.length > 0 || checks.length < 17) exitCode = 1;
 log(`EXIT: ${exitCode}`);
 
 writeFileSync(`${SHOTS}\\run-log.txt`, lines.join('\n'), 'utf8');

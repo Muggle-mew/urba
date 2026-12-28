@@ -236,6 +236,8 @@ export function createInitialState(faction: Faction, name: string, avatarIndex: 
     gold: STARTING_RESOURCES.gold,
     quests: [],
     dungeon: null,
+    battle: null,
+    battleSource: 'location',
     settings: { sound: true },
   };
 }

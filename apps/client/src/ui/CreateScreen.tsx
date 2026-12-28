@@ -1,7 +1,13 @@
-import { useState } from 'react';
-import { AVATARS, FACTIONS, randomName } from '@urba/shared';
+import { useMemo, useState } from 'react';
+import { ABILITY_BY_ID, AVATARS, COMBOS, FACTIONS, PLAYER_ABILITY_IDS, randomName } from '@urba/shared';
 import type { Faction, GameState } from '@urba/shared';
-import { createInitialState } from '@urba/engine';
+import { createInitialState, recalcDerived } from '@urba/engine';
+import {
+  factionBonusLines,
+  formatChance,
+  formatDamageRange,
+} from './statFormat';
+import './stats.css';
 
 interface Props {
   onCreated: (state: GameState) => void;
@@ -26,6 +32,16 @@ export function CreateScreen({ onCreated, onReset, hasSave }: Props) {
 
   const cfg = FACTIONS[faction];
   const canStart = name.trim().length > 0;
+
+  // Предварительный расчёт тем же путём, что и при создании героя: createInitialState + recalcDerived.
+  // Поэтому значения на форме совпадают с первым открытием инвентаря (стартовая экипировка уже учтена).
+  const preview = useMemo(() => {
+    const state = createInitialState(faction, name.trim() || 'Герой', avatarIndex);
+    return recalcDerived(state.character, state.equipment);
+  }, [faction, name, avatarIndex]);
+  const bonusLines = factionBonusLines(faction, preview);
+  const abilities = PLAYER_ABILITY_IDS.map((id) => ABILITY_BY_ID[id]).filter(Boolean);
+  const combos = COMBOS;
 
   const start = () => {
     if (!canStart) return;
@@ -134,6 +150,49 @@ export function CreateScreen({ onCreated, onReset, hasSave }: Props) {
             <div className="hint-text">Имя можно изменить только до начала игры.</div>
           </div>
         </div>
+
+        <section className="create-preview" aria-label="Предварительный расчёт характеристик">
+          <div className="create-preview-head">
+            <span className="create-preview-title">Предварительный расчёт</span>
+            <span className="create-preview-hint">Стартовая экипировка уже учтена</span>
+          </div>
+          <div className="create-preview-cols">
+            <div className="create-preview-main">
+              <div className="create-preview-stats">
+                <div className="create-preview-cell"><span>Здоровье</span><b>{preview.maxHp}</b></div>
+                <div className="create-preview-cell"><span>Заряд</span><b>{preview.maxSpirit}</b></div>
+                <div className="create-preview-cell"><span>Урон</span><b>{formatDamageRange(preview.minDamage, preview.maxDamage)}</b></div>
+                <div className="create-preview-cell"><span>Крит</span><b>{formatChance(preview.critChance)}</b></div>
+                <div className="create-preview-cell"><span>Уклонение</span><b>{formatChance(preview.dodgeChance)}</b></div>
+                <div className="create-preview-cell"><span>Парирование</span><b>{formatChance(preview.parryChance)}</b></div>
+              </div>
+              {bonusLines.length > 0 && (
+                <div className="create-preview-bonus">
+                  {bonusLines.map((line) => (
+                    <div key={line} className="create-preview-bonus-line">{line}</div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="create-preview-abilities">
+              <div className="create-preview-sub">
+                Приёмы и связки · стартовый заряд {preview.maxSpirit} ед.
+              </div>
+              <div className="create-chips">
+                {abilities.map((ability) => (
+                  <span key={ability.id} className="create-ability-chip">
+                    <b>{ability.name}</b> — {ability.spiritCost} ед. заряда
+                  </span>
+                ))}
+                {combos.map((combo) => (
+                  <span key={combo.id} className="create-ability-chip combo" title="Связка приёмов">
+                    <b>{combo.name}</b> — {combo.spiritCost} ед. заряда
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
 
         <div className="create-actions">
           <button type="button" className="btn btn-primary btn-big" disabled={!canStart} onClick={start}>

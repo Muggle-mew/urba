@@ -12,7 +12,7 @@ import {
   ZONE_NAMES,
 } from '@urba/shared';
 import type { AttackZone, BattleState, GameState, PlayerAction } from '@urba/shared';
-import { isValidZoneSelection, toggleZone } from '@urba/engine';
+import { isValidZoneSelection, recalcDerived, summarizeLastTurn, toggleZone } from '@urba/engine';
 import type { BattleSummary } from './App';
 
 interface Props {
@@ -21,11 +21,13 @@ interface Props {
   summary: BattleSummary | null;
   onTurn: (action: PlayerAction) => void;
   onClose: () => void;
+  onUseItem: (uid: string) => void;
 }
 
 const NON_STRIKE = new Set(NON_STRIKE_ABILITY_IDS);
+type MobileTab = 'zones' | 'abilities' | 'journal';
 
-export function BattleScreen({ battle, game, summary, onTurn, onClose }: Props) {
+export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem }: Props) {
   const [attackZones, setAttackZones] = useState<AttackZone[]>([2]);
   const [defenseZones, setDefenseZones] = useState<AttackZone[]>([2, 3]);
   const [abilityId, setAbilityId] = useState<string>('');
@@ -35,7 +37,11 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose }: Props) 
   const [logOpen, setLogOpen] = useState<boolean>(() =>
     typeof window === 'undefined' ? true : window.innerWidth >= 820,
   );
+  // Мобильные вкладки боя: зоны / приёмы / журнал (на десктопе все секции видны сразу).
+  const [mobileTab, setMobileTab] = useState<MobileTab>('abilities');
   const [shake, setShake] = useState<'player' | 'enemy' | null>(null);
+  // Обучающая подсказка про блок/пробитие показывается до конца первого боя.
+  const [tutorialHidden, setTutorialHidden] = useState(false);
   const logRef = useRef<HTMLDivElement | null>(null);
   const prevHp = useRef<{ player: number; enemy: number }>({ player: battle.player.hp, enemy: battle.enemy.hp });
 
@@ -64,7 +70,7 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose }: Props) 
   }, [battle.player.hp, battle.enemy.hp]);
 
   useEffect(() => {
-    // Новый ход — сбрасываем выбор приёма.
+    // Новый ход — сбрасываем выбор приёма: следующий ход снова начинается с обычной атаки.
     setAbilityId('');
     setComboId('');
     setErrorMsg(null);
@@ -116,8 +122,47 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose }: Props) 
 
   const playerAbilities = ABILITIES.filter((a) => player.abilities.includes(a.id));
 
+  // Строка следующего действия и его стоимость (после связки выбор сбрасывается — снова обычная атака).
+  const nextActionLabel = combo ? `связка «${combo.name}»` : ability ? `приём «${ability.name}»` : 'обычная атака';
+  const nextActionCost = combo ? combo.spiritCost : ability ? ability.spiritCost : 0;
+  const submitText = combo
+    ? `Выполнить связку «${combo.name}» · ${combo.spiritCost} ед. заряда`
+    : ability
+      ? `Применить «${ability.name}» · ${ability.spiritCost} ед. заряда`
+      : 'Совершить ход · обычная атака';
+
+  // Краткий итог прошлого хода для мобильной сводки: нанесено/получено + последние записи журнала.
+  const lastTurn = summarizeLastTurn(battle);
+  const lastTurnText = lastTurn ? lastTurn.lines.slice(-2).join(' ') : 'Ходов ещё не было.';
+
+  // Обучение первому бою: реальные числа из журнала (если блок/пробитие уже были) и пример на этом противнике.
+  const tutorialOn = !game.settings.battleTutorialDone && !ended && !tutorialHidden;
+  const blockedExample = [...battle.log].reverse().find((e) => e.text.includes('Цель блокирует'));
+  const brokenExample = [...battle.log].reverse().find((e) => e.text.includes('Блок пробит'));
+  const sampleRoll = Math.round((Math.round(player.minDamage) + Math.round(player.maxDamage)) / 2);
+  const sampleBase = sampleRoll * player.damageMultiplier;
+  const sampleArmor = enemy.armor[2];
+  const sampleBlocked = Math.max(1, Math.round(sampleBase * (1 - BALANCE.combat.blockReduction) - sampleArmor));
+  const sampleBroken = Math.max(1, Math.round(sampleBase - sampleArmor));
+  const derivedNow = recalcDerived(game.character, game.equipment);
+  const stimulants = game.inventory.filter((i) => i.use && (i.use.hp || i.use.spirit));
+
+  const effectsOf = (who: 'player' | 'enemy') => {
+    const list = who === 'player' ? player.effects : enemy.effects;
+    if (list.length === 0) return null;
+    return (
+      <div className="m-sum-effects">
+        {list.map((e) => (
+          <span key={e.id} className={`effect-chip effect-${e.kind}`}>
+            {e.name} · {e.turnsLeft} х.
+          </span>
+        ))}
+      </div>
+    );
+  };
+
   return (
-    <div className="battle-screen">
+    <div className={`battle-screen mobile-tab-${mobileTab}`}>
       <header className="top-bar">
         <div className="logo">
           <span className="logo-mark">✦</span> URBA <span className="logo-sub">Бой · ход {battle.turn}</span>
@@ -128,6 +173,61 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose }: Props) 
       </header>
 
       <main className="battle-layout">
+        {/* Мобильная сводка: видна только на узких экранах, всегда перед глазами. */}
+        <section className="battle-mobile-summary" aria-label="Сводка боя">
+          <div className="m-sum-row">
+            <div className="m-sum-side">
+              <div className="m-sum-name">{player.name}</div>
+              <div className="m-sum-stats">
+                <span><b>{player.hp}</b>/{player.maxHp} HP</span>
+                <span>Заряд <b>{player.spirit}</b>/{player.maxSpirit}</span>
+              </div>
+              {effectsOf('player')}
+            </div>
+            <div className="m-sum-side m-sum-enemy">
+              <div className="m-sum-name">{enemy.name}</div>
+              <div className="m-sum-stats">
+                <span><b>{enemy.hp}</b>/{enemy.maxHp} HP</span>
+                <span>Заряд <b>{enemy.spirit}</b>/{enemy.maxSpirit}</span>
+              </div>
+              {effectsOf('enemy')}
+            </div>
+          </div>
+          <div className="m-sum-last">
+            {lastTurn ? (
+              <>
+                <div className="m-sum-result">
+                  Прошлый ход: нанесено <b>{lastTurn.dealt}</b> · получено <b>{lastTurn.received}</b>
+                </div>
+                <div className="m-sum-detail">{lastTurnText}</div>
+              </>
+            ) : (
+              <div className="m-sum-result">Прошлый ход: ходов ещё не было — выберите действие.</div>
+            )}
+          </div>
+          <div className="m-sum-next">
+            Следующее действие: <b>{nextActionLabel}</b> · {nextActionCost} ед. заряда
+          </div>
+        </section>
+
+        <nav className="battle-mobile-tabs" aria-label="Разделы боя">
+          {(['zones', 'abilities', 'journal'] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              className={`btn btn-small ${mobileTab === t ? 'btn-primary' : 'btn-ghost'}`}
+              aria-pressed={mobileTab === t}
+              onClick={() => {
+                setMobileTab(t);
+                // Журнал на мобильном по умолчанию свёрнут — при переходе на вкладку раскрываем его.
+                if (t === 'journal') setLogOpen(true);
+              }}
+            >
+              {t === 'zones' ? 'Зоны' : t === 'abilities' ? 'Приёмы' : 'Журнал'}
+            </button>
+          ))}
+        </nav>
+
         <section className="battle-arena">
           <div className={`fighter-card ${shake === 'player' ? 'hit-shake' : ''}`}>
             <div className="fighter-avatar">
@@ -200,83 +300,121 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose }: Props) 
         </section>
 
         <section className="battle-panel">
-          <div className="zone-picker">
-            <div className="section-title">Зоны атаки <span className="muted">(до {BALANCE.combat.attackZonesMax}, смежные)</span></div>
-            <div className="zone-row">
-              {ALL_ZONES.map((z) => (
-                <button
-                  key={z}
-                  type="button"
-                  disabled={ended}
-                  className={`zone-btn attack ${attackZones.includes(z) ? 'selected' : ''}`}
-                  onClick={() => setAttackZones(toggleZone(attackZones, z, BALANCE.combat.attackZonesMax))}
-                >
-                  {ZONE_NAMES[z]}
+          <div className="battle-panel-scroll">
+            {tutorialOn && (
+              <details className="battle-tutorial" open>
+                <summary>Как читать урон: блок и пробитие</summary>
+                <p>
+                  Удар по зоне, которую вы выбрали для защиты, блокируется: урон снижается на{' '}
+                  {Math.round(BALANCE.combat.blockReduction * 100)}%. Но с шансом{' '}
+                  {Math.round(BALANCE.combat.blockBreakChance * 100)}% блок пробивается — тогда урон идёт полностью.
+                  После этого вычитается броня зоны, но не меньше {BALANCE.combat.minHitDamage} урона.
+                </p>
+                <p>
+                  Пример на этом противнике (без крита и бонуса за открытую зону): удар на {sampleRoll} по защищённой
+                  груди с бронёй {sampleArmor} даёт {sampleBlocked} урона ({sampleRoll} × {1 - BALANCE.combat.blockReduction} −{' '}
+                  {sampleArmor}); если блок пробит — {sampleBroken} урона ({sampleRoll} − {sampleArmor}). Урон в журнале
+                  всегда указан уже после блока и брони.
+                </p>
+                {blockedExample && (
+                  <p className="battle-tutorial-log">Из журнала: «{blockedExample.text}»</p>
+                )}
+                {brokenExample && (
+                  <p className="battle-tutorial-log">Из журнала: «{brokenExample.text}»</p>
+                )}
+                <p>
+                  Ваши зоны атаки бьют по противнику в этот ход, а выбранные зоны защиты работают по его ответному удару.
+                </p>
+                <button type="button" className="btn btn-ghost btn-small" onClick={() => setTutorialHidden(true)}>
+                  Понятно, скрыть подсказку
                 </button>
-              ))}
-            </div>
-            <div className="hint-text small">Атака по зонам в защите противника ослабляется блоком.</div>
+              </details>
+            )}
+            <div className="zone-picker">
+              <div className="section-title">Зоны атаки <span className="muted">(до {BALANCE.combat.attackZonesMax}, смежные)</span></div>
+              <div className="zone-row">
+                {ALL_ZONES.map((z) => (
+                  <button
+                    key={z}
+                    type="button"
+                    disabled={ended}
+                    className={`zone-btn attack ${attackZones.includes(z) ? 'selected' : ''}`}
+                    onClick={() => setAttackZones(toggleZone(attackZones, z, BALANCE.combat.attackZonesMax))}
+                  >
+                    {ZONE_NAMES[z]}
+                  </button>
+                ))}
+              </div>
+              <div className="hint-text small">Атака по зонам в защите противника ослабляется блоком.</div>
 
-            <div className="section-title mt">Зоны защиты <span className="muted">(до {BALANCE.combat.defenseZonesMax}, смежные)</span></div>
-            <div className="zone-row">
-              {ALL_ZONES.map((z) => (
-                <button
-                  key={z}
-                  type="button"
-                  disabled={ended}
-                  className={`zone-btn defense ${defenseZones.includes(z) ? 'selected' : ''}`}
-                  onClick={() => setDefenseZones(toggleZone(defenseZones, z, BALANCE.combat.defenseZonesMax))}
-                >
-                  {ZONE_NAMES[z]}
-                </button>
-              ))}
+              <div className="section-title mt">Зоны защиты <span className="muted">(до {BALANCE.combat.defenseZonesMax}, смежные)</span></div>
+              <div className="zone-row">
+                {ALL_ZONES.map((z) => (
+                  <button
+                    key={z}
+                    type="button"
+                    disabled={ended}
+                    className={`zone-btn defense ${defenseZones.includes(z) ? 'selected' : ''}`}
+                    onClick={() => setDefenseZones(toggleZone(defenseZones, z, BALANCE.combat.defenseZonesMax))}
+                  >
+                    {ZONE_NAMES[z]}
+                  </button>
+                ))}
+              </div>
+              <div className="hint-text small">
+                Удары в защищённую зону блокируются: урон снижается на {Math.round(BALANCE.combat.blockReduction * 100)}% (шанс
+                пробить блок — {Math.round(BALANCE.combat.blockBreakChance * 100)}%). После блока вычитается броня зоны.
+              </div>
             </div>
-            <div className="hint-text small">Удары в защищённую зону блокируются: урон снижается на 50% (шанс пробить блок — 25%).</div>
+
+            <div className="battle-abilities">
+              <div className="section-title mt">Приёмы</div>
+              <div className="combo-list">
+                {playerAbilities.map((a) => {
+                  const active = abilityId === a.id;
+                  const affordable = player.spirit >= a.spiritCost;
+                  return (
+                    <button
+                      key={a.id}
+                      type="button"
+                      disabled={ended}
+                      className={`combo-card ${active ? 'active' : ''} ${affordable ? '' : 'unaffordable'}`}
+                      onClick={() => chooseAbility(a.id)}
+                    >
+                      <span className="combo-name">{a.name}</span>
+                      <span className="combo-cost">{a.spiritCost} ед. заряда</span>
+                      <span className="combo-desc">{a.description}</span>
+                    </button>
+                  );
+                })}
+                {COMBOS.map((c) => {
+                  const active = comboId === c.id;
+                  const affordable = player.spirit >= c.spiritCost;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      disabled={ended}
+                      className={`combo-card combo-special ${active ? 'active' : ''} ${affordable ? '' : 'unaffordable'}`}
+                      onClick={() => chooseCombo(c.id)}
+                    >
+                      <span className="combo-name">{c.name}</span>
+                      <span className="combo-cost">{c.spiritCost} ед. заряда</span>
+                      <span className="combo-desc">{c.description}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {errorMsg && <div className="banner banner-error small">{errorMsg}</div>}
           </div>
 
-          <div className="section-title mt">Приёмы</div>
-          <div className="combo-list">
-            {playerAbilities.map((a) => {
-              const active = abilityId === a.id;
-              const affordable = player.spirit >= a.spiritCost;
-              return (
-                <button
-                  key={a.id}
-                  type="button"
-                  disabled={ended}
-                  className={`combo-card ${active ? 'active' : ''} ${affordable ? '' : 'unaffordable'}`}
-                  onClick={() => chooseAbility(a.id)}
-                >
-                  <span className="combo-name">{a.name}</span>
-                  <span className="combo-cost">{a.spiritCost} заряда</span>
-                  <span className="combo-desc">{a.description}</span>
-                </button>
-              );
-            })}
-            {COMBOS.map((c) => {
-              const active = comboId === c.id;
-              const affordable = player.spirit >= c.spiritCost;
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  disabled={ended}
-                  className={`combo-card combo-special ${active ? 'active' : ''} ${affordable ? '' : 'unaffordable'}`}
-                  onClick={() => chooseCombo(c.id)}
-                >
-                  <span className="combo-name">{c.name}</span>
-                  <span className="combo-cost">{c.spiritCost} заряда</span>
-                  <span className="combo-desc">{c.description}</span>
-                </button>
-              );
-            })}
+          <div className="battle-submit-bar">
+            <button type="button" className="btn btn-primary btn-big btn-wide" disabled={!canAct()} onClick={submit}>
+              {submitText}
+            </button>
           </div>
-
-          {errorMsg && <div className="banner banner-error small">{errorMsg}</div>}
-
-          <button type="button" className="btn btn-primary btn-big btn-wide" disabled={!canAct()} onClick={submit}>
-            {combo ? `Выполнить связку «${combo.name}»` : ability ? `Применить «${ability.name}»` : 'Совершить ход'}
-          </button>
         </section>
 
         <section className="battle-log-panel">
@@ -302,7 +440,8 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose }: Props) 
                 ))}
               </div>
               <div className="hint-text small">
-                Заряд восстанавливается на {BALANCE.combat.spiritRegenPerTurn} за ход. Кровотечение и подавление действуют несколько ходов.
+                Между ходами боя восстанавливается {BALANCE.combat.spiritRegenPerTurn} ед. заряда (если бой не завершился этим ходом).
+                Кровотечение и подавление действуют несколько ходов.
               </div>
             </>
           )}
@@ -345,6 +484,38 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose }: Props) 
                 <p>Слишком долгая схватка истощила обоих. Наград нет.</p>
               </>
             )}
+            <div className="result-state">
+              <div className="result-state-line">
+                <b>{game.character.name}</b>: здоровье {game.character.hp}/{derivedNow.maxHp} · заряд{' '}
+                {game.character.spirit}/{derivedNow.maxSpirit}
+              </div>
+              {stimulants.length > 0 ? (
+                <div className="result-heal-list">
+                  {stimulants.map((item) => (
+                    <button
+                      key={item.uid}
+                      type="button"
+                      className="btn btn-ghost btn-small"
+                      onClick={() => onUseItem(item.uid)}
+                    >
+                      Использовать «{item.name}»
+                      {item.use?.hp ? ` (+${item.use.hp} HP)` : ''}
+                      {item.use?.spirit ? ` (+${item.use.spirit} ед. заряда)` : ''}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="hint-text small">
+                  Стимуляторов и антирада нет — их продаёт Скупщик Грэм в «Убежище 12».
+                </div>
+              )}
+              <div className="hint-text small">
+                Здоровье вне боя восстанавливается само (+{BALANCE.recovery.hpPerTick} HP раз в{' '}
+                {Math.round(BALANCE.recovery.intervalMs / 1000)} с). Заряд — только в бою: +
+                {BALANCE.combat.spiritRegenPerTurn} ед. за ход, если бой не завершился этим ходом. Перед следующим боем
+                можно подлечиться стимулятором.
+              </div>
+            </div>
             <div className="modal-actions">
               <button type="button" className="btn btn-primary" onClick={onClose}>
                 Вернуться в локацию

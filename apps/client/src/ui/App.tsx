@@ -17,6 +17,7 @@ import {
   applyRecovery,
   applyXp,
   canDropRewardItem,
+  consumeItem,
   createBattle,
   createRng,
   enterDungeon,
@@ -59,7 +60,13 @@ function nextUid(): string {
 function prepareLoadedState(loaded: GameState): GameState {
   const now = Date.now();
   const travelRes = resolveTravel(loaded, now);
-  return applyRecovery(travelRes.state, now);
+  // Во время незавершённого боя естественное восстановление не начисляем.
+  if (travelRes.state.battle && travelRes.state.battle.status === 'ongoing') return travelRes.state;
+  // Завершённый бой в сохранении не должен «воскресать» при следующей записи состояния.
+  const cleaned: GameState = travelRes.state.battle
+    ? { ...travelRes.state, battle: null, battleSource: 'location' }
+    : travelRes.state;
+  return applyRecovery(cleaned, now);
 }
 
 export interface BattleSummary {
@@ -92,7 +99,14 @@ export default function App() {
         if (cancelled) return;
         const prepared = loaded ? prepareLoadedState(loaded) : null;
         setGame(prepared);
-        setScreen(prepared ? (prepared.dungeon ? 'dungeon' : 'location') : 'create');
+        if (prepared?.battle && prepared.battle.status === 'ongoing') {
+          // Возвращаем игрока к следующему решению прерванного боем хода.
+          setBattle(prepared.battle);
+          setBattleSource(prepared.battleSource ?? 'location');
+          setScreen('battle');
+        } else {
+          setScreen(prepared ? (prepared.dungeon ? 'dungeon' : 'location') : 'create');
+        }
         setReady(true);
       })
       .catch((e) => {
@@ -146,6 +160,18 @@ export default function App() {
     if (next.settings.sound) playSound('click', true);
   };
 
+  /** Быстрое использование расходника (стимулятор/антирад) из подготовки к бою или экрана награды. */
+  const handleUseItem = (uid: string) => {
+    if (!game) return;
+    const res = consumeItem(game, uid);
+    if (!res.ok) {
+      setError(res.error ?? 'Не удалось использовать предмет');
+      return;
+    }
+    commit(res.state);
+    playSound('heal', res.state.settings.sound);
+  };
+
   const handleStartBattle = (enemy: EnemyDef) => {
     if (!game) return;
     if (game.travel) {
@@ -153,12 +179,15 @@ export default function App() {
       return;
     }
     const seed = (Date.now() ^ Math.floor(Math.random() * 1_000_000_007)) >>> 0;
-    setBattle(createBattle(game, enemy.id, seed));
+    const nextBattle = createBattle(game, enemy.id, seed);
+    setBattle(nextBattle);
     setBattleSource('location');
     setBattleSummary(null);
     setError(null);
     playSound('click', game.settings.sound);
     setScreen('battle');
+    // Сохраняем бой сразу при входе в него: перезагрузка вернёт к этому же бою.
+    commit({ ...game, battle: nextBattle, battleSource: 'location' });
   };
 
   const handleStartDungeonBattle = (enemyId: string) => {
@@ -172,12 +201,14 @@ export default function App() {
       return;
     }
     const seed = (Date.now() ^ Math.floor(Math.random() * 1_000_000_007)) >>> 0;
-    setBattle(createBattle(game, enemyId, seed));
+    const nextBattle = createBattle(game, enemyId, seed);
+    setBattle(nextBattle);
     setBattleSource('dungeon');
     setBattleSummary(null);
     setError(null);
     playSound('click', game.settings.sound);
     setScreen('battle');
+    commit({ ...game, battle: nextBattle, battleSource: 'dungeon' });
   };
 
   const handleTurn = (action: PlayerAction) => {
@@ -189,10 +220,17 @@ export default function App() {
     if (next.player.hp < battle.player.hp) playSound('hit', sound);
     else if (next.enemy.hp < battle.enemy.hp) playSound('hit', sound);
     else playSound('click', sound);
-    if (next.status === 'ongoing') return;
+    if (next.status === 'ongoing') {
+      // Сохраняем завершённый ход целиком (ресурсы, эффекты и их сроки, история) — до следующего решения игрока.
+      commit({ ...game, battle: next, battleSource });
+      return;
+    }
 
     let g: GameState = {
       ...game,
+      battle: null,
+      battleSource: 'location',
+      settings: { ...game.settings, battleTutorialDone: true },
       character: {
         ...game.character,
         hp: Math.max(0, next.player.hp),
@@ -254,7 +292,7 @@ export default function App() {
     } else if (next.status === 'defeat') {
       const derived = applyDefeat(g);
       goldLost = g.gold - derived.gold;
-      g = derived;
+      g = { ...derived, battle: null, battleSource: 'location' };
       setBanner(`Вы возродились в «${LOCATION_BY_ID[STARTING_RESOURCES.startLocationId]?.name ?? 'Убежище 12'}». Потеряно крышек: ${goldLost}.`);
       playSound('defeat', sound);
     }
@@ -417,6 +455,7 @@ export default function App() {
         summary={battleSummary}
         onTurn={handleTurn}
         onClose={handleLeaveBattle}
+        onUseItem={handleUseItem}
       />
     );
   }
@@ -524,6 +563,7 @@ export default function App() {
       onOpenMap={handleOpenMap}
       onOpenCity={handleOpenCity}
       onToggleSound={handleToggleSound}
+      onUseItem={handleUseItem}
       onReset={handleReset}
     />
   );

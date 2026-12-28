@@ -1,7 +1,16 @@
 import { useState } from 'react';
-import { CITY_BY_ID, FACTIONS, LOCATION_BY_ID, NPC_BY_ID, NPC_ROLE_NAMES, levelRangeText } from '@urba/shared';
-import type { EnemyDef, GameState } from '@urba/shared';
-import { levelWarning, locationDungeons, travelRemaining } from '@urba/engine';
+import {
+  BALANCE,
+  CITY_BY_ID,
+  FACTIONS,
+  LOCATION_BY_ID,
+  NPC_BY_ID,
+  NPC_ROLE_NAMES,
+  QUEST_BY_ID,
+  levelRangeText,
+} from '@urba/shared';
+import type { EnemyDef, GameState, InventoryItem } from '@urba/shared';
+import { levelWarning, locationDungeons, questProgress, recalcDerived, travelRemaining } from '@urba/engine';
 import { InteractiveScene } from '../components/InteractiveScene';
 import type { SceneSprite } from '../components/InteractiveScene';
 import { ChatPanel } from './ChatPanel';
@@ -23,6 +32,7 @@ interface Props {
   onOpenMap: () => void;
   onOpenCity: (cityId: string) => void;
   onToggleSound: () => void;
+  onUseItem: (uid: string) => void;
   onReset: () => void;
 }
 
@@ -46,9 +56,12 @@ export function LocationScreen({
   onOpenMap,
   onOpenCity,
   onToggleSound,
+  onUseItem,
   onReset,
 }: Props) {
   const [confirmReset, setConfirmReset] = useState(false);
+  // Подготовка к бою: перед входом показываем состояние героя и даём быстро применить расходник.
+  const [pendingEnemy, setPendingEnemy] = useState<EnemyDef | null>(null);
   const loc = LOCATION_BY_ID[game.locationId] ?? LOCATION_BY_ID['loc_shelter12'];
   const city = loc.cityId ? CITY_BY_ID[loc.cityId] : undefined;
   const dungeons = locationDungeons(loc.id);
@@ -62,6 +75,26 @@ export function LocationScreen({
     ? Math.max(0, Math.min(100, 100 - (secondsLeft / travelTotal) * 100))
     : 0;
   const warning = levelWarning(game.character.level, loc.levelRange, loc.name);
+  const derived = recalcDerived(game.character, game.equipment);
+  // Задания, которые уже готовы к сдаче: подсвечиваем их выдающего NPC в сцене.
+  const readyNpcIds = new Set(
+    game.quests
+      .filter((qs) => {
+        if (qs.status === 'rewarded') return false;
+        const def = QUEST_BY_ID[qs.id];
+        return Boolean(def) && questProgress(game, qs.id) >= (def?.count ?? 1);
+      })
+      .map((qs) => QUEST_BY_ID[qs.id]?.npcId)
+      .filter((id): id is string => Boolean(id)),
+  );
+  // Расходники для быстрого доступа (группируем одинаковые).
+  const consumableGroups: { item: InventoryItem; count: number }[] = [];
+  for (const item of game.inventory) {
+    if (!item.use || (!item.use.hp && !item.use.spirit)) continue;
+    const existing = consumableGroups.find((g) => g.item.id === item.id);
+    if (existing) existing.count += 1;
+    else consumableGroups.push({ item, count: 1 });
+  }
 
   // Спрайты сцены (горизонтальная сцена 60vw × 60vh): NPC, противники, входы в подземелья.
   const npcSprites: SceneSprite[] = loc.npcs
@@ -75,7 +108,10 @@ export function LocationScreen({
       y: 40,
       width: 14,
       tone: 'npc' as const,
-      ariaLabel: `Поговорить: ${npc.name} (${NPC_ROLE_NAMES[npc.role]})`,
+      ariaLabel: `Поговорить: ${npc.name} (${NPC_ROLE_NAMES[npc.role]})${
+        readyNpcIds.has(npc.id) ? ' · задание готово к сдаче' : ''
+      }`,
+      active: readyNpcIds.has(npc.id),
       disabled: travelling,
     }));
   const enemySprites: SceneSprite[] = loc.enemies
@@ -113,7 +149,7 @@ export function LocationScreen({
     }
     if (id.startsWith('enemy:')) {
       const enemy = enemyById(id.slice('enemy:'.length));
-      if (enemy && game.character.hp > 0) onStartBattle(enemy);
+      if (enemy && game.character.hp > 0) setPendingEnemy(enemy);
       return;
     }
     if (id.startsWith('dungeon:')) {
@@ -251,10 +287,77 @@ export function LocationScreen({
 
         <HeroPanel game={game} onOpenInventory={onOpenInventory} />
 
-        <ChatPanel />
-
         <QuestsPanel game={game} />
+
+        <ChatPanel />
       </main>
+
+      {pendingEnemy && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={`Подготовка к бою: ${pendingEnemy.name}`}>
+          <div className="modal-card prebattle-modal">
+            <div className="location-kicker">Перед боем</div>
+            <h2 className="prebattle-title">Противник: {pendingEnemy.name}</h2>
+            <p className="prebattle-sub">
+              Уровень {pendingEnemy.level} · урон {pendingEnemy.minDamage}–{pendingEnemy.maxDamage}. Ваш герой:{' '}
+              <b>
+                {game.character.hp}/{derived.maxHp} HP
+              </b>
+              , заряд{' '}
+              <b>
+                {game.character.spirit}/{derived.maxSpirit}
+              </b>
+              .
+            </p>
+            {game.character.hp < derived.maxHp * 0.5 && (
+              <p className="prebattle-warn">
+                Здоровье ниже половины. Можно подлечиться стимулятором, но решение за вами — в бой можно идти и так.
+              </p>
+            )}
+            <div className="section-title small">Быстрое лечение</div>
+            {consumableGroups.length === 0 && (
+              <p className="hint-text small">
+                Стимуляторов и антирада нет. Купить их можно у Скупщика Грэма в «Убежище 12».
+              </p>
+            )}
+            {consumableGroups.length > 0 && (
+              <div className="prebattle-items">
+                {consumableGroups.map(({ item, count }) => (
+                  <button
+                    key={item.uid}
+                    type="button"
+                    className="btn btn-ghost btn-small prebattle-item-btn"
+                    onClick={() => onUseItem(item.uid)}
+                  >
+                    Использовать «{item.name}»{item.use?.hp ? ` (+${item.use.hp} HP)` : ''}
+                    {item.use?.spirit ? ` (+${item.use.spirit} ед. заряда)` : ''} · {count} шт.
+                  </button>
+                ))}
+              </div>
+            )}
+            <p className="hint-text small">
+              Вне боя здоровье восстанавливается само: +{BALANCE.recovery.hpPerTick} HP раз в{' '}
+              {Math.round(BALANCE.recovery.intervalMs / 1000)} с. Заряд — только в бою: +{BALANCE.combat.spiritRegenPerTurn}{' '}
+              ед. за ход, если бой не завершился этим ходом.
+            </p>
+            <div className="modal-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => setPendingEnemy(null)}>
+                Отмена
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  const enemy = pendingEnemy;
+                  setPendingEnemy(null);
+                  onStartBattle(enemy);
+                }}
+              >
+                В бой
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {confirmReset && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">

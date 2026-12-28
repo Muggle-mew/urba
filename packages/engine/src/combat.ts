@@ -227,13 +227,14 @@ function strike(
 
   defender.hp = Math.max(0, defender.hp - res.damage);
 
-  const parts: string[] = [];
-  parts.push(`${attacker.name} → ${zoneName.toLowerCase()}: ${res.damage} урона`);
-  if (res.crit) parts.push('КРИТ!');
-  if (res.blocked) parts.push(`цель блокирует (−${Math.round(C.blockReduction * 100)}% урона)`);
-  if (res.broken) parts.push('блок пробит!');
-  parts.push(`броня ${res.armor}`);
-  pushLog(battle, parts.join(', ') + '.', res.crit ? 'crit' : 'damage');
+  // Читаемое сообщение: «Имя → зона: N урона (КРИТ!). Цель блокирует (−50% урона). Блок пробит. Броня 2.»
+  let text = `${attacker.name} → ${zoneName.toLowerCase()}: ${res.damage} урона`;
+  if (res.crit) text += ' (КРИТ!)';
+  text += '.';
+  if (res.blocked) text += ` Цель блокирует (−${Math.round(C.blockReduction * 100)}% урона).`;
+  if (res.broken) text += ' Блок пробит.';
+  text += ` Броня ${res.armor}.`;
+  pushLog(battle, text, res.crit ? 'crit' : 'damage');
 
   return {
     hit: true,
@@ -276,7 +277,7 @@ function applyAbility(
       if (res.hit) {
         const turns = ability.turns ?? 3;
         addEffect(target, makeEffect('bleed', turns, ability.value));
-        pushLog(battle, `На ${target.name} наложено «Кровотечение» (${ability.value} урона за ход, ${turns} х.)`, 'effect');
+        pushLog(battle, `${target.name} получает «Кровотечение» (${ability.value} урона за ход, ${turns} х.).`, 'effect');
       }
       break;
     }
@@ -528,7 +529,11 @@ export function resolveTurn(battleInput: BattleState, action: PlayerAction, rng:
     for (let i = 0; i < combo.steps.length; i++) {
       const step = combo.steps[i];
       if (step.needDamage && !lastHit) {
-        pushLog(battle, `Шаг ${i + 1} связки пропущен: предыдущий удар не достиг цели.`, 'normal');
+        const skipText =
+          i === 1
+            ? 'Второй выстрел отменён: первый не достиг цели.'
+            : `Шаг ${i + 1} связки отменён: предыдущий удар не достиг цели.`;
+        pushLog(battle, skipText, 'normal');
         continue;
       }
       actualPlayerAttackZones.push(step.attackZone);
@@ -536,9 +541,14 @@ export function resolveTurn(battleInput: BattleState, action: PlayerAction, rng:
       lastHit = res.hit;
       if (res.hit && step.effectId && step.effectTurns) {
         addEffect(enemy, makeEffect(step.effectId, step.effectTurns, step.effectValue ?? 0));
+        const effectName = EFFECT_NAMES[step.effectId] ?? step.effectId;
+        const effectDetail =
+          step.effectId === 'bleed'
+            ? `${step.effectValue ?? 0} урона за ход, ${step.effectTurns} х.`
+            : `${step.effectTurns} х.`;
         pushLog(
           battle,
-          `На ${enemy.name} наложен эффект «${EFFECT_NAMES[step.effectId] ?? step.effectId}» (${step.effectTurns} х.).`,
+          `${enemy.name} получает «${effectName}» (${effectDetail}).`,
           'effect',
         );
       }
@@ -592,6 +602,68 @@ export function resolveTurn(battleInput: BattleState, action: PlayerAction, rng:
     enemyAttackZones: ai.attackZones,
     enemyDefenseZones: ai.defenseZones,
   });
+}
+
+// ---------- Краткая сводка последнего хода (для мобильного интерфейса) ----------
+
+export interface LastTurnReport {
+  /** Номер последнего завершённого хода (turn последней не-системной записи лога). */
+  turn: number;
+  /** Суммарный урон, нанесённый игроком за этот ход (удары и тики эффектов по врагу). */
+  dealt: number;
+  /** Суммарный урон, полученный игроком за этот ход (удары и тики эффектов по игроку). */
+  received: number;
+  /** Тексты всех не-системных записей этого хода в порядке появления. */
+  lines: string[];
+  /** Подмножество lines с заметными событиями (уклонение, парирование, блок, отмена шага, оглушение). */
+  notes: string[];
+}
+
+const STRIKE_LINE_RE = /^(.+?) → .+?: (\d+) урона/;
+const EFFECT_TICK_LINE_RE = /^(.+?) теряет (\d+) здоровья от эффекта/;
+const REPORT_NOTE_MARKERS = [
+  'уклоняется',
+  'парирует',
+  'блокирует',
+  'Блок пробит',
+  'отменён',
+  'оглушён',
+  'пропускает ход',
+];
+
+/**
+ * Краткий итог последнего завершённого обмена ходов. Чистая функция: battle и его лог не мутируются.
+ * Если в логе нет ни одной не-системной записи — null.
+ */
+export function summarizeLastTurn(battle: BattleState): LastTurnReport | null {
+  const entries = battle.log.filter((entry) => entry.tone !== 'system');
+  if (entries.length === 0) return null;
+
+  const turn = entries[entries.length - 1].turn;
+  const lines = entries.filter((entry) => entry.turn === turn).map((entry) => entry.text);
+  const playerName = battle.player.name;
+  const enemyName = battle.enemy.name;
+  let dealt = 0;
+  let received = 0;
+
+  for (const line of lines) {
+    const strike = STRIKE_LINE_RE.exec(line);
+    if (strike) {
+      const damage = Number(strike[2]);
+      if (strike[1] === playerName) dealt += damage;
+      else if (strike[1] === enemyName) received += damage;
+      continue;
+    }
+    const tick = EFFECT_TICK_LINE_RE.exec(line);
+    if (tick) {
+      const damage = Number(tick[2]);
+      if (tick[1] === enemyName) dealt += damage;
+      else if (tick[1] === playerName) received += damage;
+    }
+  }
+
+  const notes = lines.filter((line) => REPORT_NOTE_MARKERS.some((marker) => line.includes(marker)));
+  return { turn, dealt, received, lines, notes };
 }
 
 /** Группа «battleEngine» — точка входа для будущего серверного использования (чистые функции). */
