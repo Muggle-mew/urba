@@ -964,8 +964,11 @@ try {
   losing.battle.player.effects = [{ id: 'bleed', kind: 'dot', name: 'Кровотечение', value: 3, turnsLeft: 1 }];
   const lossText = await finishRaiderFight(losing, 'defeat');
   const lossSave = await readSave();
+  // Дать окну результата завершить анимацию появления, чтобы снимки отражали итоговый вид.
+  await page.waitForTimeout(350);
   await shot('19-defeat-mobile');
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(150);
   await shot('20-defeat-desktop');
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForSelector('.location-scene-cell', { timeout: 5000 });
