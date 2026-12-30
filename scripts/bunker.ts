@@ -13,13 +13,13 @@ import { prepareC0 } from './neutral-c0.ts';
 export const factions = Object.keys(FACTIONS) as Faction[];
 const bunker = DUNGEON_BY_ID.dungeon_bunker!;
 export const trials = 3000;
-export function prepare(faction: Faction | 'neutral', level: number) {
+export function prepare(faction: Faction | 'neutral', level: number, bought = true) {
   let game = faction === 'neutral' ? prepareC0('neutral') : createInitialState(faction, 'C1', 0, 0);
   for (let i = 1; i < level; i++) {
     game = applyXp(game, expForLevel(i)).state;
     game = spendStatPoint(spendStatPoint(game, 'strength'), 'dexterity');
   }
-  const gear = ['w_assault_rifle', 'h_army_helmet'];
+  const gear = bought ? ['w_assault_rifle', 'h_army_helmet'] : [];
   const cost = gear.reduce((sum, id) => sum + getItemDef(id)!.price, 0);
   const trader = NPCS.find(n => n.id === 'npc_scavenger')!;
   game = { ...game, gold: cost };
@@ -45,6 +45,28 @@ export function roomSeed(seed: number, room: number, combat: boolean) {
 }
 
 export function trial(start: GameState, seed: number, full: boolean, heal: boolean, preFightStim = false, allowStim = true) {
+  return simulate(start, seed, full, heal, preFightStim, allowStim, false).out;
+}
+
+export type Plan = 'unused' | 'strength' | 'dexterity' | 'mixed';
+export function prepareNovice(level: number, bought: boolean, plan: Plan) {
+  const base = prepare('neutral', level, bought);
+  let game = base.game;
+  for (let i = 0; i < 3 && plan !== 'unused'; i++) {
+    game = spendStatPoint(game, plan === 'mixed' ? (i < 2 ? 'strength' : 'dexterity') : plan);
+  }
+  const derived = recalcDerivedFromState(game);
+  game.character.hp = derived.maxHp;
+  game.character.spirit = derived.maxSpirit;
+  return { game, derived, cost: base.cost };
+}
+
+export function runRoute(start: GameState, seed: number, single: boolean) {
+  return simulate(start, seed, true, false, false, true, single);
+}
+
+function simulate(start: GameState, seed: number, full: boolean, heal: boolean,
+  preFightStim: boolean, allowStim: boolean, single: boolean) {
   let game = full ? enterDungeon(start, bunker.id, seed, 0) : start;
   const out = {
     reached: 0, phase2: 0, victory: 0, defeat: 0, draw: 0, bossDraw: 0,
@@ -53,7 +75,8 @@ export function trial(start: GameState, seed: number, full: boolean, heal: boole
   };
   const useStim = () => {
     if (!allowStim || out.stim || recalcDerivedFromState(game).maxHp - game.character.hp < 30) return;
-    const stim = start.inventory.find(i => i.id === 'p_small_stim')!;
+    const stim = start.inventory.find(i => i.id === 'p_small_stim');
+    if (!stim) return;
     const used = consumeItem(game, stim.uid);
     if (!used.ok) throw Error(used.error);
     game = used.state;
@@ -80,7 +103,7 @@ export function trial(start: GameState, seed: number, full: boolean, heal: boole
         const use = heal && p.hp * 5 <= 2 * p.maxHp && p.spirit >= 5;
         if (use) out.heals++;
         battle = resolveTurn(battle, {
-          attackZones: [1, 2], defenseZones: [2, 3], abilityId: use ? 'ab_medkit' : undefined,
+          attackZones: single ? [2] : [1, 2], defenseZones: [2, 3], abilityId: use ? 'ab_medkit' : undefined,
         }, rng);
       }
       out.turns += battle.history.length;
@@ -133,5 +156,5 @@ export function trial(start: GameState, seed: number, full: boolean, heal: boole
   out.hp = game.character.hp;
   out.charge = game.character.spirit;
   out.gold = game.gold - start.gold;
-  return out;
+  return { game, out };
 }
