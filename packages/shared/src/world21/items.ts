@@ -106,7 +106,7 @@ export function worldSeriesForLevel(level: number): WorldItemSeries | undefined 
 /** Базовые старые товары лавок; серии добавляются по уровню героя. */
 export const WORLD21_SHOP_BASE: Record<string, string[]> = {
   npc_scavenger: [
-    'w_sawed_shotgun', 'w_assault_rifle', 'w_survivor_rifle', 'w_shadow_sniper',
+    'w_sawed_shotgun', 'w_patrol_revolver', 'w_assault_rifle', 'w_survivor_rifle', 'w_shadow_sniper',
     'h_army_helmet', 'h_dust_helmet', 'b_heavy_belt', 'l_combat_greaves', 's_scrap_shield',
     'p_small_stim', 'p_field_medkit', 'p_antirad',
   ],

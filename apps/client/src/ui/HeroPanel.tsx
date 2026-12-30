@@ -2,7 +2,16 @@
 // слоты снаряжения столбцами слева и справа (как в классических RPG). Наведение/фокус на слот
 // показывает плавающую подсказку: урон оружия, броня по зонам, бонусы, требования, качество.
 import { useState } from 'react';
-import { BALANCE, PLAYER_SPRITE, SLOT_NAMES, ZONE_NAMES, factionConfig } from '@urba/shared';
+import {
+  BALANCE,
+  PLAYER_SPRITE,
+  SLOT_NAMES,
+  WORLD_SAVE_VERSION,
+  WORLD21_MAX_LEVEL,
+  ZONE_NAMES,
+  factionConfig,
+  worldExpForLevel,
+} from '@urba/shared';
 import type { EquipSlot, GameState, ItemDef } from '@urba/shared';
 import { expForLevel, recalcDerived, statName } from '@urba/engine';
 import {
@@ -87,10 +96,21 @@ function kindEmoji(item: ItemDef | undefined): string {
   switch (item.kind) {
     case 'weapon':
       return '⚔';
-    case 'armor':
-      return '🛡';
     case 'shield':
-      return '🛡';
+      return 'Щ';
+    case 'armor':
+      switch (item.slot) {
+        case 'head':
+          return 'Г';
+        case 'chest':
+          return 'Б';
+        case 'waist':
+          return 'Ж';
+        case 'legs':
+          return 'Н';
+        default:
+          return 'Б';
+      }
     case 'consumable':
       return '🧪';
     case 'quest':
@@ -114,8 +134,12 @@ export function HeroPanel({ game, onOpenInventory, onOpenLore }: Props) {
   const [tip, setTip] = useState<TipState | null>(null);
   const derived = recalcDerived(game.character, game.equipment);
   const faction = factionConfig(game.character.faction);
-  const expNeeded = expForLevel(game.character.level);
-  const expPercent = Math.min(100, Math.round((game.character.exp / expNeeded) * 100));
+  // #21: у мира до 30-го уровня своя шкала; старые профили показывают прежний порог.
+  const expNeeded = game.version >= WORLD_SAVE_VERSION
+    ? worldExpForLevel(game.character.level)
+    : expForLevel(game.character.level);
+  const isWorldMax = game.version >= WORLD_SAVE_VERSION && game.character.level >= WORLD21_MAX_LEVEL;
+  const expPercent = isWorldMax ? 100 : Math.min(100, Math.round((game.character.exp / expNeeded) * 100));
   const hpPercent = Math.max(0, Math.min(100, (game.character.hp / derived.maxHp) * 100));
   const spiritPercent = Math.max(0, Math.min(100, (game.character.spirit / derived.maxSpirit) * 100));
   const factionLines = factionBonusLines(game.character.faction, derived);
@@ -214,7 +238,7 @@ export function HeroPanel({ game, onOpenInventory, onOpenLore }: Props) {
             </div>
             <div className="vital-row">
               <span>Опыт</span>
-              <span className="stat-value">{game.character.exp} / {expNeeded}</span>
+              <span className="stat-value">{isWorldMax ? 'Максимальный уровень' : `${game.character.exp} / ${expNeeded}`}</span>
             </div>
             <div className="bar bar-exp">
               <div className="bar-fill" style={{ width: `${expPercent}%` }} />

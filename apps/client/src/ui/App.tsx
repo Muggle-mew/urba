@@ -79,6 +79,8 @@ export interface BattleSummary {
   goldLost: number;
   leveledUp: number[];
   itemName?: string;
+  /** #21: предмет не поместился и ждёт в отложенных наградах. */
+  itemPending?: boolean;
 }
 
 export default function App() {

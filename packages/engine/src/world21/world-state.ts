@@ -170,6 +170,7 @@ export function createWorldEncounterBattle(state: GameState, encounterId: string
     enemy: def,
     rewards: { ...def.rewards },
     encounterId,
+    rules: 'v4',
   });
 }
 
@@ -190,6 +191,7 @@ export function createWorldInitialState(
     schema: 1,
     seed: seed >>> 0,
     serial: 0,
+    rewardSerial: 0,
     visited: [],
     permits: [],
     encounters: {},

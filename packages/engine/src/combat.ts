@@ -167,6 +167,8 @@ export interface CreateBattleOptions {
   enemy?: EnemyDef;
   rewards?: BattleRewards;
   encounterId?: string;
+  /** #21: версия правил боя (v4 — новый мир; без поля — прежнее поведение). */
+  rules?: 'v3' | 'v4';
 }
 
 export function createBattle(
@@ -192,6 +194,7 @@ export function createBattle(
     bossPhase: 1,
     ...(options?.enemy?.boss ? { boss: options.enemy.boss } : {}),
     ...(options?.encounterId ? { encounterId: options.encounterId } : {}),
+    ...(options?.rules ? { rules: options.rules } : {}),
     log: [],
     history: [],
     rewards: options?.rewards ? { ...options.rewards } : { ...def.rewards },

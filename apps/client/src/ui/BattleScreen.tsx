@@ -9,6 +9,7 @@ import {
   ENEMY_BY_ID,
   NON_STRIKE_ABILITY_IDS,
   PLAYER_SPRITE,
+  WORLD21_ENEMY_BY_ID,
   ZONE_NAMES,
 } from '@urba/shared';
 import type { AttackZone, BattleState, GameState, PlayerAction } from '@urba/shared';
@@ -76,6 +77,11 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
 
   const player = battle.player;
   const enemy = battle.enemy;
+  // #21: у новых видов/боссов свои спрайты или эмодзи; legacy-бой (v3) сохраняет старый спрайт,
+  // в том числе старого Псионика-Владыку 4-го уровня.
+  const enemyDef = battle.rules === 'v3'
+    ? ENEMY_BY_ID[battle.enemyId] ?? WORLD21_ENEMY_BY_ID[battle.enemyId]
+    : WORLD21_ENEMY_BY_ID[battle.enemyId] ?? ENEMY_BY_ID[battle.enemyId];
   const playerHpPct = Math.max(0, Math.min(100, (player.hp / player.maxHp) * 100));
   const enemyHpPct = Math.max(0, Math.min(100, (enemy.hp / enemy.maxHp) * 100));
 
@@ -261,13 +267,15 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
 
           <div className={`fighter-card enemy ${shake === 'enemy' ? 'hit-shake' : ''}`}>
             <div className="fighter-avatar">
-              {ENEMY_BY_ID[battle.enemyId]?.icon ? (
+              {enemyDef?.icon ? (
                 <img
                   className="fighter-avatar-img enemy-sprite"
-                  src={ENEMY_BY_ID[battle.enemyId]!.icon}
+                  src={enemyDef.icon}
                   alt={enemy.name}
                   draggable={false}
                 />
+              ) : enemyDef?.emoji ? (
+                enemyDef.emoji
               ) : battle.behavior === 'aggressive' ? (
                 '🪓'
               ) : battle.behavior === 'defensive' ? (
@@ -463,7 +471,12 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
                     <li>Опыт: +{summary.rewards.exp}</li>
                     <li>Крышки: +{summary.rewards.gold}</li>
                     {summary.rewards.itemId && (
-                      <li>Предмет: {summary.itemName ?? 'сумка полна — предмет остался у противника'}</li>
+                      <li>
+                        Предмет:{' '}
+                        {summary.itemPending
+                          ? `${summary.itemName ?? 'награда'} — ждёт места в сумке (отложенная награда)`
+                          : summary.itemName ?? 'сумка полна — предмет остался у противника'}
+                      </li>
                     )}
                     {summary.leveledUp.length > 0 && (
                       <li className="result-levelup">

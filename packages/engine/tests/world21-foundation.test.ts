@@ -206,8 +206,10 @@ describe('#21 · предметы, серии и лавки', () => {
     expect(worldShopStock('npc_iva', 20)).toContain('gear_slag_weapon');
     expect(worldShopStock('npc_scavenger', 1)).toContain('w_rusty_pistol');
     expect(worldShopStock('npc_scavenger', 1)).not.toContain('gear_brine_weapon');
-    expect(worldShopStock('npc_scavenger', 30)).toContain('gear_brine_weapon');
-    expect(worldShopStock('npc_levko', 30)).toContain('gear_slag_weapon');
+  expect(worldShopStock('npc_scavenger', 30)).toContain('gear_brine_weapon');
+  expect(worldShopStock('npc_levko', 30)).toContain('gear_slag_weapon');
+  // Патрульный револьвер — старая альтернатива из проекта; в v4 он должен быть у Грэма, а не пропадать.
+  expect(worldShopStock('npc_scavenger', 1)).toContain('w_patrol_revolver');
     expect(worldShopStock('npc_iva', 30)).toContain('gear_sun_weapon');
     expect(WORLD21_SERIES_BY_ID['rassol'].sellers).toEqual(['npc_scavenger', 'npc_levko']);
   });

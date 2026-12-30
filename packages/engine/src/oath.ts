@@ -6,6 +6,7 @@ import {
   NPC_BY_ID,
   OATH_RULES,
   STAGE_A_SAVE_VERSION,
+  WORLD_SAVE_VERSION,
   isStageAFaction,
   type CharacterState,
   type FactionId,
@@ -110,8 +111,10 @@ function representativeNpcHere(locationId: string, npcId: string): boolean {
 /** Доступность и цена присяги по полному состоянию игры (схема v3); кошелёк проверяет withGold. */
 function draftForGame(state: GameState, npcId: string): OathRefusal | OathApproval {
   const faction = state.character.faction;
-  // v2 (и любые не-v3) и старые ID не могут присягать: их бонусы уже зашиты в stats.
-  if (state.version !== STAGE_A_SAVE_VERSION || !(faction === null || isStageAFaction(faction))) {
+  // v2 (и любые не-v3/v4) и старые ID не могут присягать: их бонусы уже зашиты в stats.
+  // В v4 те же пять представителей и локаций; правила присяги #12 сохраняются.
+  const isNewProfile = state.version === STAGE_A_SAVE_VERSION || state.version === WORLD_SAVE_VERSION;
+  if (!isNewProfile || !(faction === null || isStageAFaction(faction))) {
     return { ok: false, reason: 'legacy' };
   }
   const level = state.character.level;
@@ -121,7 +124,19 @@ function draftForGame(state: GameState, npcId: string): OathRefusal | OathApprov
   const hero: OathHero = faction === null
     ? { factionId: null, hasSworn: state.character.hasSworn === true, level, locationId, gold }
     : { factionId: faction, hasSworn: true, level, locationId, gold };
-  return draft(hero, npcId, id => representativeNpcHere(state.locationId, id));
+  const availability = draft(hero, npcId, id => representativeNpcHere(state.locationId, id));
+  // #21: Контур в новом мире принимает только с 20-го уровня (Кузня открывается вместе с ним).
+  // Выход из Контура по-прежнему разрешён, даже если герой оказался в нём ниже 20-го.
+  if (
+    availability.ok &&
+    state.version === WORLD_SAVE_VERSION &&
+    availability.action === 'enter' &&
+    availability.next.factionId === 'kontur' &&
+    level < 20
+  ) {
+    return { ok: false, reason: 'level' };
+  }
+  return availability;
 }
 
 /**

@@ -49,6 +49,8 @@ export interface WorldState {
   seed: number;
   /** Счётчик выданных карточек (для уникальных ID и зерна). */
   serial: number;
+  /** Счётчик выданных предметов (для уникальных UID, в т.ч. отложенных наград). */
+  rewardSerial: number;
   /** Посещённые узлы (фактические прибытия). */
   visited: string[];
   /** Постоянные допуски регионов. */
@@ -62,6 +64,21 @@ export interface PendingReward {
   itemId: string;
   /** Источник для сообщения/отладки: encounter, boss, quest и т.п. */
   source: string;
+  /** Зарезервированный UID будущего экземпляра: после выдачи не меняется и не дублируется. */
+  uid: string;
+}
+
+/** #21: незавершённый перенос v3→v4, если герой застигнут в старом бою или походе. */
+export interface WorldMigrationState {
+  sourceVersion: 3;
+  /** Куда переселить после выхода из старого похода/завершения старого боя. */
+  pendingRelocation?: {
+    locationId: string;
+    permits: WorldPermit[];
+    /** Старая локация на момент переноса: помогает отличить выход из похода от возрождения. */
+    legacyLocationId: string;
+  };
+  migratedAt: number;
 }
 
 /** Фоновые изображения сцены для двух ориентаций: браузер (горизонтально) и мобильные (вертикально). */
@@ -370,6 +387,8 @@ export interface DungeonState {
   roomIndex: number;
   /** Ключи пройденных комнат вида 'f<floor>r<roomIndex>'. */
   resolved: string[];
+  /** #21: версия правил похода (старый поход после переноса — v3, новый — v4). */
+  rules?: 'v3' | 'v4';
 }
 
 export type DungeonRoomKind = 'combat' | 'chest' | 'hazard' | 'rest' | 'boss';
@@ -377,6 +396,8 @@ export type DungeonRoomKind = 'combat' | 'chest' | 'hazard' | 'rest' | 'boss';
 export interface DungeonRoomDef {
   kind: DungeonRoomKind;
   enemyId?: string;
+  /** #21: фактический уровень противника комнаты, фиксируется при создании похода. */
+  enemyLevel?: number;
 }
 
 export interface CharacterState {
@@ -417,6 +438,8 @@ export interface GameState {
   world?: WorldState;
   /** #21: предметы, которые ждут места в сумке. */
   pendingRewards?: PendingReward[];
+  /** #21: отметка переноса и отложенное переселение из старого похода/боя. */
+  migration?: WorldMigrationState;
   settings: {
     sound: boolean;
     /** Первый бой завершён — обучающая подсказка про блок/пробитие больше не нужна. */
@@ -483,6 +506,8 @@ export interface BattleState {
   boss?: BossPhaseDef;
   /** #21: ID карточки встречи, если бой начат из мира (для замены после исхода). */
   encounterId?: string;
+  /** #21: версия правил, по которой идёт бой (старый бой после переноса — v3). */
+  rules?: 'v3' | 'v4';
   log: LogEntry[];
   history: TurnHistory[];
   rewards: BattleRewards;

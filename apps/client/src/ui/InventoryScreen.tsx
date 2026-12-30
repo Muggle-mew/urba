@@ -8,7 +8,7 @@ import {
   SLOT_NAMES,
   ZONE_NAMES,
   factionConfig,
-  getItemDef,
+  getWorldItemDef as getItemDef,
 } from '@urba/shared';
 import type { EquipSlot, GameState, InventoryItem, StatKey } from '@urba/shared';
 import {
@@ -21,6 +21,7 @@ import {
   upgradeItem,
   consumeItem,
   getPlayerLoadout,
+  worldFlushPendingRewards,
 } from '@urba/engine';
 import {
   STAT_KEYS,
@@ -56,9 +57,21 @@ function itemIcon(item: InventoryItem): string {
   switch (item.kind) {
     case 'weapon':
       return '⚔';
-    case 'armor':
     case 'shield':
-      return '🛡';
+      return 'Щ';
+    case 'armor':
+      switch (item.slot) {
+        case 'head':
+          return 'Г';
+        case 'chest':
+          return 'Б';
+        case 'waist':
+          return 'Ж';
+        case 'legs':
+          return 'Н';
+        default:
+          return 'Б';
+      }
     case 'consumable':
       return '🧪';
     default:
@@ -75,6 +88,19 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
   const [undoStack, setUndoStack] = useState<StatUndo[]>([]);
 
   const derived = useMemo(() => recalcDerived(game.character, game.equipment), [game.character, game.equipment]);
+  const pendingRewards = game.pendingRewards ?? [];
+
+  const handleFlushPending = () => {
+    if (game.version < 4) return;
+    const flushed = worldFlushPendingRewards(game);
+    if (flushed.granted.length === 0) {
+      flash('В сумке пока нет места для отложенных наград.');
+      return;
+    }
+    onChange(flushed.state);
+    const names = flushed.granted.map((g) => getItemDef(g.itemId)?.name ?? g.itemId);
+    flash(`Получено из отложенных наград: ${names.join(', ')}`);
+  };
 
   const selectedItem: InventoryItem | null = useMemo(() => {
     if (!selected) return null;
@@ -133,6 +159,19 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
     window.setTimeout(() => setMessage((m) => (m === text ? null : m)), 2500);
   };
 
+  /** #21: после действия, освободившего слот, сразу выдаём отложенные награды. */
+  const applyAndFlush = (next: GameState): string | null => {
+    if (next.version < 4) {
+      onChange(next);
+      return null;
+    }
+    const flushed = worldFlushPendingRewards(next);
+    onChange(flushed.state);
+    if (flushed.granted.length === 0) return null;
+    const names = flushed.granted.map((g) => getItemDef(g.itemId)?.name ?? g.itemId);
+    return `Из отложенных наград выдано: ${names.join(', ')}`;
+  };
+
   /** Любое действие с предметами завершает историю вложения очков. */
   const clearStatHistory = () => {
     setUndoStack([]);
@@ -146,8 +185,9 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
       return;
     }
     clearStatHistory();
-    onChange(res.state);
+    const added = applyAndFlush(res.state);
     setSelected(null);
+    if (added) flash(added);
   };
 
   const handleUnequip = (slot: EquipSlot) => {
@@ -157,8 +197,9 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
       return;
     }
     clearStatHistory();
-    onChange(res.state);
+    const added = applyAndFlush(res.state);
     setSelected(null);
+    if (added) flash(added);
   };
 
   const handleUse = (uid: string) => {
@@ -168,8 +209,9 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
       return;
     }
     clearStatHistory();
-    onChange(res.state);
+    const added = applyAndFlush(res.state);
     setSelected(null);
+    if (added) flash(added);
   };
 
   const handleUpgrade = (uid: string) => {
@@ -179,8 +221,8 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
       return;
     }
     clearStatHistory();
-    onChange(res.state);
-    flash('Предмет улучшен!');
+    const added = applyAndFlush(res.state);
+    flash(added ?? 'Предмет улучшен!');
   };
 
   const handleStat = (stat: StatKey) => {
@@ -415,6 +457,22 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
         </section>
 
         <section className="inv-col equip-col">
+          {pendingRewards.length > 0 && (
+            <div className="pending-box" role="status">
+              <div className="section-title small">Отложенные награды · {pendingRewards.length}</div>
+              <ul className="pending-list">
+                {pendingRewards.map((p) => (
+                  <li key={p.uid}>{getItemDef(p.itemId)?.name ?? p.itemId}</li>
+                ))}
+              </ul>
+              <p className="hint-text small">
+                Предметы ждут места в сумке и не теряются. Освободите слот или получите их, когда появится место.
+              </p>
+              <button type="button" className="btn btn-ghost btn-small" onClick={handleFlushPending}>
+                Получить отложенное
+              </button>
+            </div>
+          )}
           <div className="section-title">Экипировка</div>
           <div className="slot-list">
             {SLOTS.map((slot) => {

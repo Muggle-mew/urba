@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './ui/styles.css';
-import App from './ui/App.tsx';
+import App from './ui/world/WorldApp.tsx';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

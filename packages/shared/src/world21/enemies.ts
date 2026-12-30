@@ -101,7 +101,7 @@ export const WORLD21_ENEMIES: EnemyDef[] = [
     boss: { phaseAt: 0.5, phase2: { damageBonus: 2, armorBonus: 2, message: 'Смотритель золы раскаляет пепел — вторая фаза!' } },
   },
   {
-    id: 'en_boss_psionic', emoji: '🔮', name: 'Псионик-Владыка',
+    id: 'en_boss_psionic', icon: 'assets/sprites/en_boss_psionic.png', emoji: '🔮', name: 'Псионик-Владыка',
     description: 'Бывший учёный «Гелиоса», мутировавший в существо с психическими способностями. Тактичен, травит токсинами и бьёт залпами.',
     level: 10, baseLevel: 10, maxHp: 160, maxSpirit: 30,
     stats: { strength: 9, dexterity: 5, intuition: 5, intelligence: 7 },

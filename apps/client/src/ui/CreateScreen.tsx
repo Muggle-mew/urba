@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { AVATARS, factionConfig, randomName } from '@urba/shared';
 import type { GameState } from '@urba/shared';
-import { createStageAInitialState, recalcDerived } from '@urba/engine';
+import { createStageAInitialState, createWorldInitialState, recalcDerived } from '@urba/engine';
 import { formatChance, formatDamageRange } from './statFormat';
 import './stats.css';
 
@@ -11,9 +11,13 @@ interface Props {
   hasSave: boolean;
   /** Ошибка сохранения нового профиля (например, хранилище недоступно). */
   saveError?: string | null;
+  /** #21: создание героя мира трёх карт (v4) вместо этапа A (v3). */
+  mode?: 'stage-a' | 'world';
+  /** Пояснение над формой (например, о повреждённом старом профиле). */
+  notice?: string | null;
 }
 
-export function CreateScreen({ onCreated, onReset, hasSave, saveError }: Props) {
+export function CreateScreen({ onCreated, onReset, hasSave, saveError, mode = 'stage-a', notice }: Props) {
   const [name, setName] = useState('');
   const [avatarIndex, setAvatarIndex] = useState(0);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -24,13 +28,17 @@ export function CreateScreen({ onCreated, onReset, hasSave, saveError }: Props) 
   // Предварительный расчёт тем же путём, что и при создании героя: createStageAInitialState + recalcDerived.
   // Стартовая экипировка уже учтена; фракции у нового героя нет.
   const preview = useMemo(() => {
-    const state = createStageAInitialState(name.trim() || 'Герой', avatarIndex);
+    const state = mode === 'world'
+      ? createWorldInitialState(name.trim() || 'Герой', avatarIndex)
+      : createStageAInitialState(name.trim() || 'Герой', avatarIndex);
     return recalcDerived(state.character, state.equipment);
-  }, [name, avatarIndex]);
+  }, [name, avatarIndex, mode]);
 
   const start = () => {
     if (!canStart) return;
-    void onCreated(createStageAInitialState(name, avatarIndex));
+    void onCreated(
+      mode === 'world' ? createWorldInitialState(name, avatarIndex) : createStageAInitialState(name, avatarIndex),
+    );
   };
 
   return (
@@ -50,9 +58,24 @@ export function CreateScreen({ onCreated, onReset, hasSave, saveError }: Props) 
       <div className="create-body">
         <h1 className="create-title">Создание персонажа</h1>
         <p className="create-lead">
-          Двадцать второй век. Токсичная пустошь, радиация и руины старого мира. Вы начинаете путь нейтралом — без
-          фракции и её бонусов. Присягнуть одной из пяти сторон можно будет после 10-го уровня.
+          {mode === 'world' ? (
+            <>
+              Двадцать второй век. Три карты пустоши — Острог, Соль и Кузня — и путь до 30-го уровня. Вы начинаете
+              нейтралом в Убежище 12; присягнуть одной из пяти сторон можно с 11-го уровня. Старые 26 вещей остаются,
+              к ним добавляются 52 новых.
+            </>
+          ) : (
+            <>
+              Двадцать второй век. Токсичная пустошь, радиация и руины старого мира. Вы начинаете путь нейтралом — без
+              фракции и её бонусов. Присягнуть одной из пяти сторон можно будет после 10-го уровня.
+            </>
+          )}
         </p>
+        {notice && (
+          <div className="banner banner-error" role="status">
+            <span>{notice}</span>
+          </div>
+        )}
 
         <div className="create-row">
           <div className="avatar-picker">
@@ -134,8 +157,9 @@ export function CreateScreen({ onCreated, onReset, hasSave, saveError }: Props) 
             <div className="create-preview-abilities">
               <div className="create-preview-sub">Старт нейтрала</div>
               <div className="hint-text">
-                До присяги доступна только базовая атака — без навыков и связок. Фракция выбирается после 10-го
-                уровня, присяга — с 11-го.
+                {mode === 'world'
+                  ? 'До присяги доступна только базовая атака — без навыков и связок. Присяга — с 11-го уровня; Контур открывается вместе с Кузней с 20-го.'
+                  : 'До присяги доступна только базовая атака — без навыков и связок. Фракция выбирается после 10-го уровня, присяга — с 11-го.'}
               </div>
             </div>
           </div>
