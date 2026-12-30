@@ -537,7 +537,7 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
                 )}
                 {!affordable && (
                   <div className="oath-warning" role="alert">
-                    Не хватает {intendedCost - game.gold} крышек. Нужно {intendedCost}.
+                    Не хватает крышек: нужно {intendedCost}, есть {game.gold}.
                   </div>
                 )}
                 {quote && !quote.ok && quote.reason !== 'gold' && (
