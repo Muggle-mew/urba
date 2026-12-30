@@ -23,7 +23,7 @@ const TITLES: Record<LoreTabId, string> = {
 
 const FACTION_BONUSES = [
   { name: 'Устав', bonus: '+1 сила, +10 HP' },
-  { name: 'Пепел', bonus: '+1 ловкость, +15% крита' },
+  { name: 'Пепел', bonus: '+1 ловкость, +15 п. п. критического шанса' },
   { name: 'Анархия', bonus: '+1 сила, +1 ловкость' },
   { name: 'Контур', bonus: '+1 интеллект, +2 заряда' },
   { name: 'Осколки', bonus: '+1 интеллект, ×1.1 урона' },
