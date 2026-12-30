@@ -56,6 +56,7 @@ const OATH_ERROR_TEXT: Record<string, string> = {
   gold: 'Не хватает крышек на присягу.',
   travel: 'Сначала завершите переход.',
   battle: 'Нельзя присягать во время боя.',
+  dungeon: 'Нельзя присягать во время похода в подземелье.',
   intent: 'Действие уже выполнено или устарело. Закройте подтверждение и проверьте состояние.',
 };
 
@@ -155,7 +156,17 @@ export function WorldNpc({ game, npcId, initialTab, onChange, onBack }: Props) {
     applyingRef.current = true;
     setBusy(true);
     const action = confirmAction;
-    const res = applyOath(game, npc.id, { action, factionId: rep.factionId });
+    const res = applyOath(
+      game,
+      npc.id,
+      {
+        action,
+        factionId: rep.factionId,
+        ...(quote?.ok ? { cost: quote.cost } : {}),
+        hasSworn: game.character.hasSworn === true,
+      },
+      Date.now(),
+    );
     if (res.ok) {
       await saveAndFlash(
         res.state,

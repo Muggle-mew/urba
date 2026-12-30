@@ -30,7 +30,14 @@ import {
   type WorldState,
 } from '@urba/shared';
 import { expForLevel, recalcDerived } from '../progression';
-import { validateSave, validateStageASave } from '../validation';
+import {
+  isValidSavedBattle,
+  isValidSavedDungeon,
+  reconcileBattleLoadout,
+  validateSave,
+  validateStageASaveBase,
+  withSafeSettings,
+} from '../validation';
 
 // ---------- Публичные типы ----------
 
@@ -256,6 +263,13 @@ export function validateWorldSave(raw: unknown): raw is GameState {
     if (!Array.isArray(cards)) return false;
   }
 
+  // quests — обязательный массив: без него панель заданий и обработчики падают.
+  // Пустой массив не подставляем молча, чтобы не потерять прогресс.
+  if (!Array.isArray(raw.quests)) return false;
+  for (const quest of raw.quests) {
+    if (!isRecord(quest) || typeof quest.id !== 'string' || typeof quest.status !== 'string') return false;
+  }
+
   if (raw.pendingRewards !== undefined && !Array.isArray(raw.pendingRewards)) return false;
 
   if (raw.migration !== undefined) {
@@ -272,10 +286,29 @@ export function validateWorldSave(raw: unknown): raw is GameState {
     }
   }
 
+  // Локация должна быть известна миру. Исключение — отложенное переселение
+  // старого боя/похода: до его завершения герой может оставаться в старой локации.
+  if (!WORLD21_LOCATION_BY_ID[raw.locationId]) {
+    const pending =
+      isRecord(raw.migration) && isRecord(raw.migration.pendingRelocation)
+        ? raw.migration.pendingRelocation
+        : null;
+    if (!pending || pending.legacyLocationId !== raw.locationId) return false;
+  }
+
   // Активные бой/поход проверяются структурно: неполные данные не должны ронять экран после загрузки.
-  if (raw.dungeon !== undefined && raw.dungeon !== null && !isValidDungeonData(raw.dungeon)) return false;
-  if (raw.battle !== undefined && raw.battle !== null && !isValidBattleData(raw.battle)) return false;
+  if (raw.dungeon !== undefined && raw.dungeon !== null && !isValidSavedDungeon(raw.dungeon)) return false;
+  if (raw.battle !== undefined && raw.battle !== null && !isValidSavedBattle(raw.battle)) return false;
   return true;
+}
+
+/**
+ * Нормализация v4 для загрузки: безопасные настройки по умолчанию и сверка
+ * сохранённого боя с getPlayerLoadout. Исходный объект не мутируется.
+ */
+export function normalizeWorldSave(raw: unknown): GameState | null {
+  if (!validateWorldSave(raw)) return null;
+  return reconcileBattleLoadout(withSafeSettings(raw));
 }
 
 // ---------- Перенос v3 → v4 ----------
@@ -292,7 +325,9 @@ function migrationError(error: string): WorldMigrationResult {
 export function migrateV3ToV4(raw: unknown, now?: number): WorldMigrationResult {
   try {
     // 1. Вход: только подтверждённый v3.
-    if (!validateStageASave(raw)) {
+  // Базовая проверка v3 (версия, герой, quests) — без локации/боя/похода:
+  // их конкретные ошибки миграция формирует ниже, сохраняя понятные сообщения.
+  if (!validateStageASaveBase(raw)) {
       return migrationError('Перенос возможен только из подтверждённого сохранения v3 (профиль #12); v1/v2/v4 и повреждённые данные не импортируются.');
     }
     const state = raw;

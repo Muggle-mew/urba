@@ -23,14 +23,26 @@ interface Props {
   onTurn: (action: PlayerAction) => void;
   onClose: () => void;
   onUseItem: (uid: string) => void;
+  /** #21: сохранить выбранные зоны в текущем бою (чтобы F5 не сбрасывал их). */
+  onZoneChange?: (attackZones: AttackZone[], defenseZones: AttackZone[]) => void;
+  /** #21: скрыть обучающую подсказку до конца текущего боя и не показывать после F5. */
+  onDismissTutorial?: () => void;
 }
 
 const NON_STRIKE = new Set(NON_STRIKE_ABILITY_IDS);
 type MobileTab = 'zones' | 'abilities' | 'journal';
 
-export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem }: Props) {
-  const [attackZones, setAttackZones] = useState<AttackZone[]>([2]);
-  const [defenseZones, setDefenseZones] = useState<AttackZone[]>([2, 3]);
+export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem, onZoneChange, onDismissTutorial }: Props) {
+  // #21: восстанавливаем выбор текущего боя после F5; старые/повреждённые значения
+  // заменяем безопасными по умолчанию (грудь; грудь + живот).
+  const [attackZones, setAttackZones] = useState<AttackZone[]>(() => {
+    const saved = battle.selectedZones?.attackZones;
+    return saved && isValidZoneSelection(saved, BALANCE.combat.attackZonesMax) ? [...saved] : [2];
+  });
+  const [defenseZones, setDefenseZones] = useState<AttackZone[]>(() => {
+    const saved = battle.selectedZones?.defenseZones;
+    return saved && isValidZoneSelection(saved, BALANCE.combat.defenseZonesMax) ? [...saved] : [2, 3];
+  });
   const [abilityId, setAbilityId] = useState<string>('');
   const [comboId, setComboId] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -97,6 +109,17 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
     setComboId((prev) => (prev === id ? '' : id));
   };
 
+  const toggleAttackZone = (zone: AttackZone) => {
+    const next = toggleZone(attackZones, zone, BALANCE.combat.attackZonesMax);
+    setAttackZones(next);
+    onZoneChange?.(next, defenseZones);
+  };
+  const toggleDefenseZone = (zone: AttackZone) => {
+    const next = toggleZone(defenseZones, zone, BALANCE.combat.defenseZonesMax);
+    setDefenseZones(next);
+    onZoneChange?.(attackZones, next);
+  };
+
   const canAct = (): boolean => {
     if (ended) return false;
     if (!isValidZoneSelection(defenseZones, BALANCE.combat.defenseZonesMax)) return false;
@@ -120,6 +143,7 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
       defenseZones: [...defenseZones],
       abilityId: abilityId || undefined,
       comboId: comboId || undefined,
+      selectedZones: { attackZones: [...attackZones], defenseZones: [...defenseZones] },
     };
     onTurn(action);
     // Приём действует один ход, выбранные зоны сохраняются.
@@ -152,7 +176,15 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
   const sampleBlocked = Math.max(1, Math.round(sampleBase * (1 - BALANCE.combat.blockReduction) - sampleArmor));
   const sampleBroken = Math.max(1, Math.round(sampleBase - sampleArmor));
   const derivedNow = recalcDerived(game.character, game.equipment);
-  const stimulants = game.inventory.filter((i) => i.use && (i.use.hp || i.use.spirit));
+  // Одинаковые расходники показываем одной кнопкой с количеством: нажатие списывает
+  // ровно одну единицу (первый UID группы), а не дублирует кнопки.
+  const stimulantGroups: { item: GameState['inventory'][number]; count: number }[] = [];
+  for (const item of game.inventory) {
+    if (!item.use || (!item.use.hp && !item.use.spirit)) continue;
+    const existing = stimulantGroups.find((group) => group.item.id === item.id);
+    if (existing) existing.count += 1;
+    else stimulantGroups.push({ item, count: 1 });
+  }
 
   const effectsOf = (who: 'player' | 'enemy') => {
     const list = who === 'player' ? player.effects : enemy.effects;
@@ -334,9 +366,16 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
                 <p>
                   Ваши зоны атаки бьют по противнику в этот ход, а выбранные зоны защиты работают по его ответному удару.
                 </p>
-                <button type="button" className="btn btn-ghost btn-small" onClick={() => setTutorialHidden(true)}>
-                  Понятно, скрыть подсказку
-                </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            onClick={() => {
+              setTutorialHidden(true);
+              onDismissTutorial?.();
+            }}
+          >
+            Понятно, скрыть подсказку
+          </button>
               </details>
             )}
             <div className="zone-picker">
@@ -348,7 +387,7 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
                     type="button"
                     disabled={ended}
                     className={`zone-btn attack ${attackZones.includes(z) ? 'selected' : ''}`}
-                    onClick={() => setAttackZones(toggleZone(attackZones, z, BALANCE.combat.attackZonesMax))}
+                    onClick={() => toggleAttackZone(z)}
                   >
                     {ZONE_NAMES[z]}
                   </button>
@@ -364,7 +403,7 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
                     type="button"
                     disabled={ended}
                     className={`zone-btn defense ${defenseZones.includes(z) ? 'selected' : ''}`}
-                    onClick={() => setDefenseZones(toggleZone(defenseZones, z, BALANCE.combat.defenseZonesMax))}
+                    onClick={() => toggleDefenseZone(z)}
                   >
                     {ZONE_NAMES[z]}
                   </button>
@@ -515,16 +554,18 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
                 <b>{game.character.name}</b>: здоровье {game.character.hp}/{derivedNow.maxHp} · заряд{' '}
                 {game.character.spirit}/{derivedNow.maxSpirit}
               </div>
-              {stimulants.length > 0 ? (
+              {stimulantGroups.length > 0 ? (
                 <div className="result-heal-list">
-                  {stimulants.map((item) => (
+                  {stimulantGroups.map(({ item, count }) => (
                     <button
-                      key={item.uid}
+                      key={item.id}
                       type="button"
                       className="btn btn-ghost btn-small"
+                      data-consumable-id={item.id}
                       onClick={() => onUseItem(item.uid)}
                     >
                       Использовать «{item.name}»
+                      {count > 1 ? ` ×${count}` : ''}
                       {item.use?.hp ? ` (+${item.use.hp} HP)` : ''}
                       {item.use?.spirit ? ` (+${item.use.spirit} ед. заряда)` : ''}
                     </button>
