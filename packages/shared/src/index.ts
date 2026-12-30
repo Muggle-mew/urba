@@ -6,3 +6,4 @@ export * from './data';
 export * from './multiplayer';
 export * from './repository';
 export * from './errors';
+export * from './stage-a';
