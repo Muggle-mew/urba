@@ -43,3 +43,20 @@ it.each([
   }
   expect(trace).toEqual(expected);
 });
+
+it('резерв меняет C3 только при необходимости лечения и сохраняет оплату', () => {
+  const { game } = prepare('ark', 4);
+  let changes = 0;
+  for (let seed = 1; seed <= 32; seed++) {
+    const saved = chargeTrial(game, seed, true, 'C3', true);
+    const normal = chargeTrial(game, seed, true, 'C3');
+    if (saved.heals !== normal.heals) changes++;
+    expect(saved.paid).toBe(3 * (saved.turns - saved.heals - saved.singles));
+    expect(saved.singles).toBeGreaterThanOrEqual(saved.missedHeal);
+    expect(chargeTrial(game, seed, false, 'C3', true)).toEqual(chargeTrial(game, seed, false, 'C3'));
+    for (const rule of ['base', 'C5'] as const) {
+      expect(chargeTrial(game, seed, true, rule, true)).toEqual(chargeTrial(game, seed, true, rule));
+    }
+  }
+  expect(changes).toBeGreaterThan(0);
+});

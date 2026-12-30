@@ -22,11 +22,14 @@ const hooks = registerHooks({
 });
 const { factions, prepare, trial, trials, chargeTrial } = await import('./bunker.ts');
 hooks.deregister();
+const reserve = isMainThread ? process.argv.includes('--reserve') : workerData.reserve;
 const charge = isMainThread ? process.argv.includes('--charge') : workerData.charge;
 const preFight = process.argv.includes('--pre-fight');
 const neutral = isMainThread ? process.argv.includes('--neutral') : workerData.neutral;
-if (Number(neutral) + Number(preFight) + Number(charge) > 1) throw Error('Выберите один режим');
-const scenarios = charge ? [4, 7].flatMap(level => factions.flatMap(faction =>
+if (Number(neutral) + Number(preFight) + Number(charge) + Number(reserve) > 1) throw Error('Выберите один режим');
+const scenarios = reserve ? [4, 7].flatMap(level => factions.flatMap(faction =>
+  ['base', 'C3', 'C5'].flatMap(rule => [false, true].map(save =>
+    ({ level, faction, full: true, heal: true, rule, save }))))) : charge ? [4, 7].flatMap(level => factions.flatMap(faction =>
   [false, true].flatMap(heal => ['base', 'C2', 'C3', 'C5'].map(rule =>
     ({ level, faction, full: true, heal, rule }))))) : neutral ? [4, 5, 6, 7].flatMap(level =>
   ['neutral', ...factions].flatMap(faction =>
@@ -42,7 +45,9 @@ if (!isMainThread) {
     const { game, derived, cost } = prepare(faction, level);
     const sums = {};
     for (let seed = 1; seed <= trials; seed++) {
-      const run = charge ? chargeTrial(game, seed, heal, config.rule) : trial(game, seed, full, heal, workerData.preFight, config.mode !== 'noStim');
+      const run = charge || reserve
+        ? chargeTrial(game, seed, heal, config.rule, config.save)
+        : trial(game, seed, full, heal, workerData.preFight, config.mode !== 'noStim');
       for (const [name, value] of Object.entries(run)) sums[name] = (sums[name] ?? 0) + value;
     }
     rows.push({ index, ...config, trials, cost, ...game.character.stats,
@@ -54,7 +59,7 @@ if (!isMainThread) {
 } else {
   const count = 4;
   const groups = await Promise.all(Array.from({ length: count }, (_, index) => new Promise((resolve, reject) => {
-    const worker = new Worker(new URL(import.meta.url), { workerData: { index, count, preFight, neutral, charge } });
+    const worker = new Worker(new URL(import.meta.url), { workerData: { index, count, preFight, neutral, charge, reserve } });
     worker.once('message', resolve);
     worker.once('error', reject);
   })));
@@ -65,7 +70,7 @@ if (!isMainThread) {
     throw Error('Набор результатов не совпал с планом эксперимента');
   }
   mkdirSync('.tmp', { recursive: true });
-  const target = charge ? '.tmp/charge.csv' : neutral ? '.tmp/bunker-neutral.csv' : preFight ? '.tmp/bunker-pre-fight.csv' : '.tmp/bunker.csv';
+  const target = reserve ? '.tmp/reserve.csv' : charge ? '.tmp/charge.csv' : neutral ? '.tmp/bunker-neutral.csv' : preFight ? '.tmp/bunker-pre-fight.csv' : '.tmp/bunker.csv';
   writeFileSync(target, [Object.keys(rows[0]), ...rows.map(r => Object.values(r))]
     .map(row => row.join(',')).join('\n') + '\n');
   console.log(rows.length, 'сценариев по', trials, 'попыток →', target);

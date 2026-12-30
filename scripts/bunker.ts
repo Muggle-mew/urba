@@ -66,10 +66,10 @@ export function runRoute(start: GameState, seed: number, single: boolean, onVict
   return simulate(start, seed, true, false, false, true, single, onVictory);
 }
 
-type ChargeRun = { rule: 'base' | 'C2' | 'C3' | 'C5', paid: number, singles: number, missedHeal: number };
+type ChargeRun = { rule: 'base' | 'C2' | 'C3' | 'C5', reserve: boolean, paid: number, singles: number, missedHeal: number };
 
-export function chargeTrial(start: GameState, seed: number, heal: boolean, rule: ChargeRun['rule']) {
-  const stats = { rule, paid: 0, singles: 0, missedHeal: 0 };
+export function chargeTrial(start: GameState, seed: number, heal: boolean, rule: ChargeRun['rule'], reserve = false) {
+  const stats = { rule, reserve, paid: 0, singles: 0, missedHeal: 0 };
   const { out } = simulate(start, seed, true, heal, true, true, false, undefined, stats);
   return { ...out, paid: stats.paid, singles: stats.singles, missedHeal: stats.missedHeal };
 }
@@ -114,10 +114,12 @@ function simulate(start: GameState, seed: number, full: boolean, heal: boolean,
         if (use) out.heals++;
         // Аптечка заменяет атаку целиком. За этот ход цену пары не берём.
         if (charge && !use) {
-          if (heal && p.hp * 5 <= 2 * p.maxHp && p.spirit < 5) charge.missedHeal++;
-          const turn = variantTurn(battle, { attackZones: [1, 2], defenseZones: [2, 3] }, charge.rule, rng);
+          const shortage = heal && p.hp * 5 <= 2 * p.maxHp && p.spirit < 5;
+          if (shortage) charge.missedHeal++;
+          const save = charge.reserve && shortage;
+          const turn = variantTurn(battle, { attackZones: save ? [1] : [1, 2], defenseZones: [2, 3] }, charge.rule, rng);
           charge.paid += turn.paid;
-          charge.singles += Number(turn.fallback);
+          charge.singles += Number(save || turn.fallback);
           battle = turn.next;
           continue;
         }
