@@ -1,6 +1,6 @@
 // Серии повторных входов в Бункер. Вне клиента, без доступа к хранилищу.
 import {
-  addItemById, applyRecovery, buyItem, expForLevel, recalcDerivedFromState,
+  addItemById, applyRecovery, buyItem, consumeItem, expForLevel, recalcDerivedFromState,
   resolveTravel, spendStatPoint, startTravel,
 } from '../packages/engine/src/index.ts';
 import { BALANCE, DUNGEON_BY_ID, ENEMY_BY_ID, getItemDef, NPCS, QUEST_BY_ID, STARTING_RESOURCES } from '../packages/shared/src/index.ts';
@@ -26,6 +26,28 @@ export function entry(level: number, bought: boolean) {
   game.character.exp = quest.exp + raids * raider.exp - threshold;
   if (!addItemById(game, getItemDef(stimId)!, 'quest-stim')) throw Error('Не выдан стимулятор');
   return game;
+}
+
+// Окно результата боя: все уже имеющиеся расходники на HP, включая текущую добычу.
+// Сначала крупнейшая доза без переполнения, иначе минимальная доступная.
+export function healFromBag(state: GameState) {
+  let game = state;
+  let small = 0, kits = 0;
+  const max = recalcDerivedFromState(game).maxHp;
+  while (game.character.hp < max) {
+    const missing = max - game.character.hp;
+    const items = game.inventory.filter(i => (i.use?.hp ?? 0) > 0)
+      .sort((a, b) => b.use!.hp! - a.use!.hp!);
+    const item = items.find(i => i.use!.hp! <= missing) ?? items.at(-1);
+    if (!item) break;
+    const used = consumeItem(game, item.uid);
+    if (!used.ok) throw Error(used.error);
+    if (item.id === stimId) small++;
+    else if (item.id === 'p_field_medkit') kits++;
+    else throw Error('Неучтённый лечебный предмет: ' + item.id);
+    game = used.state;
+  }
+  return { game, small, kits };
 }
 
 export function returnAfterLoss(state: GameState) {
@@ -55,7 +77,7 @@ export function returnAfterLoss(state: GameState) {
   return { game, spent, noStim, seconds: elapsed / 1000 };
 }
 
-export function retry(level: number, bought: boolean, single: boolean, n = seriesCount) {
+export function retry(level: number, bought: boolean, single: boolean, n = seriesCount, allItems = false) {
   const initial = entry(level, bought);
   const rows = Array.from({ length: maxAttempts }, (_, i) => ({
     level, gear: bought ? 'bought' : 'start', tactic: single ? 'T1' : 'T2', attempt: i + 1,
@@ -63,6 +85,7 @@ export function retry(level: number, bought: boolean, single: boolean, n = serie
     won: 0, lost: 0, draws: 0, turns: 0, xp: 0, earned: 0, penalty: 0, consumed: 0,
     goldAfterLoss: 0, hpAfterLoss: 0, levelAfterLoss: 0, stimAfterLoss: 0,
     xpOnLoss: 0, chargeOnLoss: 0, poorerAfterLoss: 0, purchases: 0, purchaseCost: 0, noStimNext: 0, returnSeconds: 0,
+    medkits: 0, returnSmall: 0, returnKits: 0, finalKits: 0,
     finalGold: 0, finalLevel: 0, finalCharge: 0, finalStim: 0,
   }));
   for (let seed = 1; seed <= n; seed++) {
@@ -72,7 +95,13 @@ export function retry(level: number, bought: boolean, single: boolean, n = serie
       // В модели отдельного похода UID лута основан на номере комнаты. Между
       // походами нормализуем их, иначе расход одного предмета удалит его тёзок.
       game.inventory = game.inventory.map((item, i) => ({ ...item, uid: 'carry-' + i }));
-      const result = runRoute(game, seed + (row.attempt - 1) * seriesCount, single);
+      const healVictory = (state: GameState) => {
+        const healed = healFromBag(state);
+        row.consumed += healed.small;
+        row.medkits += healed.kits;
+        return healed.game;
+      };
+      const result = runRoute(game, seed + (row.attempt - 1) * seriesCount, single, allItems ? healVictory : undefined);
       const out = result.out;
       game = result.game;
       if (out.heals || out.victory + out.defeat + out.draw !== 1) throw Error('Нарушен протокол');
@@ -96,6 +125,12 @@ export function retry(level: number, bought: boolean, single: boolean, n = serie
         row.stimAfterLoss += countStim(game);
         row.poorerAfterLoss += Number(out.gold < 0);
         if (row.attempt < maxAttempts) {
+          if (allItems) {
+            const healed = healFromBag(game);
+            row.returnSmall += healed.small;
+            row.returnKits += healed.kits;
+            game = healed.game;
+          }
           const next = returnAfterLoss(game);
           row.purchases += Number(next.spent > 0);
           row.purchaseCost += next.spent;
@@ -111,6 +146,7 @@ export function retry(level: number, bought: boolean, single: boolean, n = serie
       row.finalLevel += game.character.level;
       row.finalCharge += game.character.spirit;
       row.finalStim += countStim(game);
+      row.finalKits += game.inventory.filter(i => i.id === 'p_field_medkit').length;
       break;
     }
   }

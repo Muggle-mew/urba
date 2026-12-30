@@ -61,12 +61,12 @@ export function prepareNovice(level: number, bought: boolean, plan: Plan) {
   return { game, derived, cost: base.cost };
 }
 
-export function runRoute(start: GameState, seed: number, single: boolean) {
-  return simulate(start, seed, true, false, false, true, single);
+export function runRoute(start: GameState, seed: number, single: boolean, onVictory?: (state: GameState) => GameState) {
+  return simulate(start, seed, true, false, false, true, single, onVictory);
 }
 
 function simulate(start: GameState, seed: number, full: boolean, heal: boolean,
-  preFightStim: boolean, allowStim: boolean, single: boolean) {
+  preFightStim: boolean, allowStim: boolean, single: boolean, onVictory?: (state: GameState) => GameState) {
   let game = full ? enterDungeon(start, bunker.id, seed, 0) : start;
   const out = {
     reached: 0, phase2: 0, victory: 0, defeat: 0, draw: 0, bossDraw: 0,
@@ -140,7 +140,8 @@ function simulate(start: GameState, seed: number, full: boolean, heal: boolean,
       }
       game = markRoomResolved(game);
       // Единственная доступная точка использования предмета — окно итога схватки.
-      if (!preFightStim) useStim();
+      if (onVictory) game = onVictory(game);
+      else if (!preFightStim) useStim();
     } else {
       const rng = createRng(roomSeed(seed, index, false));
       const event = room.kind === 'rest' ? resolveRest(game) :

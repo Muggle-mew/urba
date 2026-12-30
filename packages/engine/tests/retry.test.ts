@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { applyDefeatWithXp, recalcDerivedFromState } from '@urba/engine';
-import { entry, retry, returnAfterLoss } from '../../../scripts/retry.ts';
+import { addItemById, applyDefeatWithXp, recalcDerivedFromState } from '@urba/engine';
+import { getItemDef } from '@urba/shared';
+import { entry, healFromBag, retry, returnAfterLoss } from '../../../scripts/retry.ts';
 
 describe('Повторные походы нейтрала', () => {
   it('переносит остаток XP, крышки и два стима после рейдеров', () => {
@@ -48,6 +49,47 @@ describe('Повторные походы нейтрала', () => {
       starts = row.lost;
       gold += row.earned - row.penalty - row.purchaseCost - row.finalGold;
       expect(Object.values(row).every(x => typeof x !== 'number' || Number.isFinite(x))).toBe(true);
+    }
+    expect(gold).toBe(0);
+  });
+});
+
+describe('Лечение найденными расходниками', () => {
+  it('лечит армейской аптечкой и двумя стимуляторами за один экран, не расходует Антирад', () => {
+    const g = entry(4, true);
+    const hp = g.character.hp;
+    g.character.hp -= 115;
+    addItemById(g, getItemDef('p_field_medkit')!, 'kit');
+    addItemById(g, getItemDef('p_antirad')!, 'anti');
+    const r = healFromBag(g);
+    expect([r.small, r.kits, r.game.character.hp]).toEqual([2, 1, hp]);
+    expect(r.game.inventory.map(i => i.uid)).toContain('anti');
+    expect(g.character.hp).toBe(hp - 115);
+  });
+
+  it('выбирает минимальную дозу при остатке меньше 30 и останавливается при полном HP', () => {
+    const g = entry(5, false);
+    addItemById(g, getItemDef('p_field_medkit')!, 'kit');
+    expect(healFromBag(g).game).toBe(g);
+    g.character.hp--;
+    expect(healFromBag(g)).toMatchObject({ small: 1, kits: 0 });
+  });
+
+  it('сохраняет контроль, расходует найденные аптечки и учитывает стоимость повторных входов', () => {
+    const control = retry(4, false, true, 40);
+    const all = retry(4, false, true, 40, true);
+    expect(all).toEqual(retry(4, false, true, 40, true));
+    expect(control.every(r => !r.medkits && !r.returnKits && !r.returnSmall && r.consumed <= r.starts)).toBe(true);
+    expect(all[0]!.medkits).toBeGreaterThan(0);
+    expect(all[0]!.consumed).toBeGreaterThan(all[0]!.starts);
+    expect(all[0]!.returnSmall + all[0]!.returnKits).toBeGreaterThan(0);
+    expect(all.at(-1)!.returnSmall + all.at(-1)!.returnKits).toBe(0);
+    let starts = 40, gold = 40 * 188;
+    for (const r of all) {
+      expect(r.starts).toBe(starts);
+      expect(r.won + r.lost + r.draws).toBe(starts);
+      starts = r.lost;
+      gold += r.earned - r.penalty - r.purchaseCost - r.finalGold;
     }
     expect(gold).toBe(0);
   });

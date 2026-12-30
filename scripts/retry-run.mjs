@@ -23,23 +23,29 @@ const hooks = registerHooks({
 const { retry } = await import('./retry.ts');
 hooks.deregister();
 
+const allItems = process.argv.includes('--all-items');
 if (!isMainThread) {
   const rows = [];
-  for (const single of [true, false]) rows.push(...retry(workerData.level, workerData.bought, single));
+  for (const single of [true, false]) rows.push(...retry(workerData.level, workerData.bought, single, undefined, workerData.allItems));
   parentPort.postMessage(rows);
 } else {
   const jobs = [];
   for (const level of [4, 5, 6]) for (const bought of [false, true]) {
     jobs.push(new Promise((resolve, reject) => {
-      const worker = new Worker(new URL(import.meta.url), { workerData: { level, bought } });
+      const worker = new Worker(new URL(import.meta.url), { workerData: { level, bought, allItems } });
       worker.once('message', resolve);
       worker.once('error', reject);
     }));
   }
   const rows = (await Promise.all(jobs)).flat();
   if (rows.length !== 60 || rows.some(r => Object.values(r).some(v => typeof v === "number" && !Number.isFinite(v)))) throw Error("Неполные данные");
+  // Сохраняем исходную схему контрольного CSV для побайтового сравнения.
+  if (!allItems) for (const row of rows) {
+    for (const key of ['medkits', 'returnSmall', 'returnKits', 'finalKits']) delete row[key];
+  }
   const csv = [Object.keys(rows[0]).join(','), ...rows.map(r => Object.values(r).join(','))].join('\n') + '\n';
   mkdirSync('.tmp', { recursive: true });
-  writeFileSync('.tmp/retry.csv', csv);
-  console.log('Походов:', rows.reduce((s, r) => s + r.starts, 0), 'Результаты в .tmp/retry.csv');
+  const path = allItems ? '.tmp/retry-all-items.csv' : '.tmp/retry.csv';
+  writeFileSync(path, csv);
+  console.log('Походов:', rows.reduce((s, r) => s + r.starts, 0), 'Результаты в', path);
 }
