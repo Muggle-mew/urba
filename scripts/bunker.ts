@@ -8,11 +8,13 @@ import {
 import { DUNGEON_BY_ID, FACTIONS, getItemDef, NPCS } from '../packages/shared/src/index.ts';
 import type { Faction, GameState } from '../packages/shared/src/types.ts';
 
+import { prepareC0 } from './neutral-c0.ts';
+
 export const factions = Object.keys(FACTIONS) as Faction[];
 const bunker = DUNGEON_BY_ID.dungeon_bunker!;
 export const trials = 3000;
-export function prepare(faction: Faction, level: number) {
-  let game = createInitialState(faction, 'C1', 0, 0);
+export function prepare(faction: Faction | 'neutral', level: number) {
+  let game = faction === 'neutral' ? prepareC0('neutral') : createInitialState(faction, 'C1', 0, 0);
   for (let i = 1; i < level; i++) {
     game = applyXp(game, expForLevel(i)).state;
     game = spendStatPoint(spendStatPoint(game, 'strength'), 'dexterity');
@@ -42,7 +44,7 @@ export function roomSeed(seed: number, room: number, combat: boolean) {
   return (Math.imul(seed * 32 + room * 2 + Number(combat), 0x9e3779b1)) >>> 0;
 }
 
-export function trial(start: GameState, seed: number, full: boolean, heal: boolean, preFightStim = false) {
+export function trial(start: GameState, seed: number, full: boolean, heal: boolean, preFightStim = false, allowStim = true) {
   let game = full ? enterDungeon(start, bunker.id, seed, 0) : start;
   const out = {
     reached: 0, phase2: 0, victory: 0, defeat: 0, draw: 0, bossDraw: 0,
@@ -50,7 +52,7 @@ export function trial(start: GameState, seed: number, full: boolean, heal: boole
     levelAtBoss: 0, goldLost: 0, xp: 0, gold: 0, hp: 0, charge: 0, cleared: 0,
   };
   const useStim = () => {
-    if (out.stim || recalcDerivedFromState(game).maxHp - game.character.hp < 30) return;
+    if (!allowStim || out.stim || recalcDerivedFromState(game).maxHp - game.character.hp < 30) return;
     const stim = start.inventory.find(i => i.id === 'p_small_stim')!;
     const used = consumeItem(game, stim.uid);
     if (!used.ok) throw Error(used.error);
@@ -71,6 +73,7 @@ export function trial(start: GameState, seed: number, full: boolean, heal: boole
       const id = roomSeed(seed, index, true);
       const rng = createRng(id);
       let battle = createBattle(game, room.enemyId, id);
+      if (!heal) battle.player.abilities = [];
       out.fights++;
       while (battle.status === 'ongoing') {
         const p = battle.player;

@@ -65,3 +65,26 @@ describe('C1 · поход в Бункер', () => {
     expect(game).toEqual(before);
   });
 });
+
+describe('C1 · нейтрал #12', () => {
+  for (const level of [4, 5, 6, 7]) it(`уровень ${level} без бонусов и активных навыков`, () => {
+    const { game, derived } = prepare('neutral', level);
+    expect(game.character.stats).toEqual({
+      strength: level + 4, dexterity: level + 4, intuition: 5, intelligence: 5,
+    });
+    expect(derived.damageMultiplier).toBe(1);
+    expect(game.character.freePoints).toBe(3);
+    const start = structuredClone(game);
+    for (let seed = 1; seed <= 12; seed++) {
+      for (const allowStim of [false, true]) {
+        const r = trial(game, seed, true, false, false, allowStim);
+        expect(r.heals).toBe(0);
+        expect(r.stim).toBeLessThanOrEqual(Number(allowStim));
+        expect(r.reached).toBe(1);
+        expect(r.chargeAtBoss).toBe(derived.maxSpirit);
+        expect(r.victory + r.defeat + r.draw).toBe(1);
+      }
+    }
+    expect(game).toEqual(start);
+  });
+});

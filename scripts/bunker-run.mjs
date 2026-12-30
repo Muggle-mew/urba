@@ -23,7 +23,12 @@ const hooks = registerHooks({
 const { factions, prepare, trial, trials } = await import('./bunker.ts');
 hooks.deregister();
 const preFight = process.argv.includes('--pre-fight');
-const scenarios = [4, 7].flatMap(level => factions.flatMap(faction =>
+const neutral = isMainThread ? process.argv.includes('--neutral') : workerData.neutral;
+if (neutral && preFight) throw Error('Выберите один режим');
+const scenarios = neutral ? [4, 5, 6, 7].flatMap(level =>
+  ['neutral', ...factions].flatMap(faction =>
+    (faction === 'neutral' ? ['solo', 'route', 'noStim'] : ['solo', 'route'])
+      .map(mode => ({ level, faction, full: mode !== 'solo', heal: false, mode })))) : [4, 7].flatMap(level => factions.flatMap(faction =>
   [false, true].flatMap(full => [false, true].map(heal => ({ level, faction, full, heal })))));
 if (!isMainThread) {
   const rows = [];
@@ -34,7 +39,7 @@ if (!isMainThread) {
     const { game, derived, cost } = prepare(faction, level);
     const sums = {};
     for (let seed = 1; seed <= trials; seed++) {
-      const run = trial(game, seed, full, heal, workerData.preFight);
+      const run = trial(game, seed, full, heal, workerData.preFight, config.mode !== 'noStim');
       for (const [name, value] of Object.entries(run)) sums[name] = (sums[name] ?? 0) + value;
     }
     rows.push({ index, ...config, trials, cost, ...game.character.stats,
@@ -46,13 +51,18 @@ if (!isMainThread) {
 } else {
   const count = 4;
   const groups = await Promise.all(Array.from({ length: count }, (_, index) => new Promise((resolve, reject) => {
-    const worker = new Worker(new URL(import.meta.url), { workerData: { index, count, preFight } });
+    const worker = new Worker(new URL(import.meta.url), { workerData: { index, count, preFight, neutral } });
     worker.once('message', resolve);
     worker.once('error', reject);
   })));
   const rows = groups.flat().sort((a, b) => a.index - b.index);
+  const expected = scenarios.filter(s => !preFight || s.full);
+  if (rows.length !== expected.length || rows.some((row, i) =>
+    Object.entries(expected[i]).some(([key, value]) => row[key] !== value))) {
+    throw Error('Набор результатов не совпал с планом эксперимента');
+  }
   mkdirSync('.tmp', { recursive: true });
-  const target = preFight ? '.tmp/bunker-pre-fight.csv' : '.tmp/bunker.csv';
+  const target = neutral ? '.tmp/bunker-neutral.csv' : preFight ? '.tmp/bunker-pre-fight.csv' : '.tmp/bunker.csv';
   writeFileSync(target, [Object.keys(rows[0]), ...rows.map(r => Object.values(r))]
     .map(row => row.join(',')).join('\n') + '\n');
   console.log(rows.length, 'сценариев по', trials, 'попыток →', target);
