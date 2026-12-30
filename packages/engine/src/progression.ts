@@ -1,5 +1,5 @@
 // Опыт, уровни, производные характеристики и создание персонажа. Чистые функции.
-import { BALANCE, FACTIONS, LOCATION_BY_ID, STARTING_RESOURCES, STARTING_STATS, getItemDef } from '@urba/shared';
+import { BALANCE, FACTIONS, STAGE_A_FACTIONS, NEUTRAL_BONUS, LOCATION_BY_ID, STARTING_RESOURCES, STARTING_STATS, getItemDef } from '@urba/shared';
 import type {
   ArmorByZone,
   CharacterState,
@@ -7,6 +7,8 @@ import type {
   DerivedStats,
   EquipmentState,
   Faction,
+  FactionBonus,
+  FactionId,
   GameState,
   InventoryItem,
 } from '@urba/shared';
@@ -64,13 +66,35 @@ export function recalcDerived(
   character: Pick<CharacterState, 'stats' | 'level' | 'faction'>,
   equipment: EquipmentState,
 ): DerivedStats {
+  // В v2 прибавка фракции уже записана в stats при создании героя.
+  return derive(character.level, totalStats(character.stats, equipment), equipment, FACTIONS[character.faction]);
+}
+
+/** Этап A. permanentStats содержит только стартовые и распределённые очки.
+ * Эффективные значения вычисляются заново, в сохранение их не записываем. */
+export function previewStageAStats(
+  hero: { permanentStats: CharacterStats; level: number; factionId: FactionId | null },
+  equipment: EquipmentState,
+): { effectiveStats: CharacterStats; derived: DerivedStats } {
+  const faction = hero.factionId === null ? NEUTRAL_BONUS : STAGE_A_FACTIONS[hero.factionId];
+  const effectiveStats = totalStats(hero.permanentStats, equipment);
+  effectiveStats.strength += faction.statBonus.strength ?? 0;
+  effectiveStats.dexterity += faction.statBonus.dexterity ?? 0;
+  effectiveStats.intelligence += faction.statBonus.intelligence ?? 0;
+  return { effectiveStats, derived: derive(hero.level, effectiveStats, equipment, faction) };
+}
+
+function derive(
+  level: number,
+  stats: CharacterStats,
+  equipment: EquipmentState,
+  faction: FactionBonus,
+): DerivedStats {
   const c = BALANCE.combat;
-  const faction = FACTIONS[character.faction];
   const bonus = sumBonuses(equipment);
-  const stats = totalStats(character.stats, equipment);
   const weapon = equipment.weapon;
 
-  const weaponMastery = 1 + Math.floor((character.level - 1) / 5);
+  const weaponMastery = 1 + Math.floor((level - 1) / 5);
   const masteryMultiplier = 1 + (weaponMastery - 1) * 0.05;
 
   const baseMin = weapon?.damageMin ?? c.unarmedMinDamage;
@@ -90,7 +114,7 @@ export function recalcDerived(
   const maxHp =
     c.hpBase +
     stats.strength * c.hpPerStrength +
-    character.level * c.hpPerLevel +
+    level * c.hpPerLevel +
     faction.hpBonus +
     bonus.maxHp;
   // spiritBonus — прибавка фракции «Контур» (+2 к максимальному заряду); у остальных 0.
