@@ -4170,3 +4170,113 @@ h3 {
   margin: 0;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
 }
+
+/* #12: на десктопе баннер NPC остаётся в потоке внутри .npc-layout, а не фиксируется
+   поверх нижней части экрана. Иначе после выхода из фракции сообщение перекрывает
+   кнопку «Присягнуть»/«Выйти» и клик перехватывается (сбой C19/C20). */
+@media (min-width: 900px) {
+  .npc-shell .npc-layout > .banner {
+    position: static;
+    transform: none;
+    z-index: auto;
+    max-width: none;
+    margin: 0;
+    box-shadow: none;
+  }
+}
+
+/* #12: экран восстановления профиля (read-error / unavailable / corrupt). */
+.save-recovery {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(240, 210, 122, 0.09), transparent 55%),
+    var(--bg, #0b0d12);
+}
+
+.save-recovery-card {
+  width: 100%;
+  max-width: 620px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 28px 26px 26px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  border-radius: 16px;
+  background: linear-gradient(160deg, var(--panel, #151a22) 0%, var(--bg-2, #10141b) 100%);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+}
+
+.save-recovery-mark {
+  font-size: 34px;
+  line-height: 1;
+  color: var(--gold, #f0d27a);
+}
+
+.save-recovery-card h1 {
+  margin: 0;
+  font-size: clamp(22px, 4vw, 28px);
+  outline: none;
+}
+
+.save-recovery-lead {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--text, #f1eee4);
+}
+
+.save-recovery-note {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-dim, #b9b7ae);
+}
+
+.save-recovery-error {
+  margin: 0;
+}
+
+.save-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.save-recovery-actions .btn {
+  min-height: 44px;
+  white-space: normal;
+  text-align: left;
+}
+
+.save-recovery-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid rgba(224, 85, 85, 0.5);
+  border-radius: 12px;
+  background: rgba(224, 85, 85, 0.1);
+}
+
+.save-recovery-confirm p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+@media (max-width: 560px) {
+  .save-recovery-card {
+    padding: 22px 18px;
+  }
+  .save-recovery-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .save-recovery-actions .btn {
+    width: 100%;
+  }
+}

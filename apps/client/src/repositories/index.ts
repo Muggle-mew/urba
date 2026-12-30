@@ -7,9 +7,10 @@ import { StageAGameRepository } from './stageAGameRepository';
 export { LocalGameRepository } from './localGameRepository';
 export { RemoteGameRepository } from './remoteGameRepository';
 export { StageAGameRepository, hasLegacySave } from './stageAGameRepository';
+export type { StageASaveInspection } from './stageAGameRepository';
 
 /** Профиль этапа A (#12): отдельный ключ, без чтения и переноса старых героев. */
-export function createStageAGameRepository(): GameRepository {
+export function createStageAGameRepository(): StageAGameRepository {
   return new StageAGameRepository();
 }
 

@@ -29,6 +29,7 @@ import {
   statName,
 } from '@urba/engine';
 import { playSound } from './sound';
+import { oathErrorText } from './oathText';
 import {
   buildComparisonRows,
   formatChance,
@@ -49,21 +50,6 @@ interface Props {
 type Tab = 'talk' | 'trade' | 'quests' | 'heal' | 'oath';
 
 type OathAction = 'enter' | 'exit';
-
-const OATH_ERROR_TEXT: Record<string, string> = {
-  legacy: 'Старый профиль не участвует в новой системе присяги.',
-  level: `Присяга доступна с ${OATH_RULES.minLevel}-го уровня.`,
-  representative: 'Здесь нельзя оформить присягу: нужен представитель выбранной фракции в его локации.',
-  'leave-first': 'Герой уже состоит в другой фракции. Сначала выйдите из неё у своего представителя.',
-  gold: 'Не хватает крышек на присягу.',
-  travel: 'Сначала завершите переход.',
-  battle: 'Нельзя присягать во время боя.',
-  intent: 'Действие уже выполнено или устарело. Закройте подтверждение и проверьте состояние.',
-};
-
-function oathErrorText(code: string): string {
-  return OATH_ERROR_TEXT[code] ?? 'Не удалось оформить присягу.';
-}
 
 interface OathChange {
   label: string;
@@ -114,57 +100,77 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
   const [busy, setBusy] = useState(false);
   const applyingRef = useRef(false);
   const confirmBtnRef = useRef<HTMLButtonElement | null>(null);
+  const confirmGroupRef = useRef<HTMLDivElement | null>(null);
   const actionBtnRef = useRef<HTMLButtonElement | null>(null);
   const sound = game.settings.sound;
 
-  // При открытии подтверждения прокручиваем его в вид и переводим туда фокус.
+  // При открытии подтверждения прокручиваем в вид ВСЮ группу кнопок (на 320×568
+  // «Отмена» иначе остаётся за краем экрана) и переводим фокус на подтверждение.
   useEffect(() => {
-    if (!confirmAction || !confirmBtnRef.current) return;
-    confirmBtnRef.current.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    confirmBtnRef.current.focus({ preventScroll: true });
+    if (!confirmAction || !confirmGroupRef.current) return;
+    confirmGroupRef.current.scrollIntoView({ block: 'center', inline: 'nearest' });
+    confirmBtnRef.current?.focus({ preventScroll: true });
   }, [confirmAction]);
 
-  const handleBuy = (itemId: string) => {
+  const saveFailedText = 'Изменение не сохранено в браузере. Перезагрузите страницу и попробуйте снова.';
+
+  const handleBuy = async (itemId: string) => {
     const res = buyItem(game, itemId);
     if (!res.ok) {
       setFlash(res.error ?? 'Не удалось купить предмет');
       return;
     }
-    onChange(res.state);
+    const saved = await onChange(res.state);
+    if (saved === false) {
+      setFlash(saveFailedText);
+      return;
+    }
     playSound('buy', sound);
     const def = getItemDef(itemId);
     setFlash(`Куплено: «${def?.name ?? itemId}»`);
   };
 
-  const handleSell = (uid: string) => {
+  const handleSell = async (uid: string) => {
     const res = sellItem(game, uid);
     if (!res.ok) {
       setFlash(res.error ?? 'Не удалось продать предмет');
       return;
     }
-    onChange(res.state);
+    const saved = await onChange(res.state);
+    if (saved === false) {
+      setFlash(saveFailedText);
+      return;
+    }
     playSound('buy', sound);
     setFlash('Предмет продан');
   };
 
-  const handleAccept = (questId: string) => {
+  const handleAccept = async (questId: string) => {
     const res = acceptQuest(game, questId);
     if (!res.ok) {
       setFlash(res.error ?? 'Не удалось взять задание');
       return;
     }
-    onChange(res.state);
+    const saved = await onChange(res.state);
+    if (saved === false) {
+      setFlash(saveFailedText);
+      return;
+    }
     playSound('click', sound);
     setFlash('Задание принято');
   };
 
-  const handleComplete = (questId: string, rewardChoice?: string) => {
+  const handleComplete = async (questId: string, rewardChoice?: string) => {
     const res = completeQuest(game, questId, rewardChoice);
     if (!res.ok) {
       setFlash(res.error ?? 'Не удалось завершить задание');
       return;
     }
-    onChange(res.state);
+    const saved = await onChange(res.state);
+    if (saved === false) {
+      setFlash(saveFailedText);
+      return;
+    }
     playSound('buy', sound);
     const chosen = rewardChoice ? getItemDef(rewardChoice)?.name : undefined;
     if (res.leveledUp && res.leveledUp.length > 0) {
@@ -175,13 +181,17 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
     }
   };
 
-  const handleHeal = () => {
+  const handleHeal = async () => {
     const res = healAtHealer(game);
     if (!res.ok) {
       setFlash(res.error ?? 'Не удалось вылечиться');
       return;
     }
-    onChange(res.state);
+    const saved = await onChange(res.state);
+    if (saved === false) {
+      setFlash(saveFailedText);
+      return;
+    }
     playSound('heal', sound);
     setFlash('Раны залечены. Здоровье полностью восстановлено.');
   };
@@ -200,8 +210,9 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
   const isMemberOfThis = Boolean(rep && game.character.faction === rep.factionId);
   const hasOtherFaction = Boolean(rep && isStageAFaction(game.character.faction) && game.character.faction !== rep.factionId);
   const oathLevelOk = game.character.level >= OATH_RULES.minLevel;
+  const oathDungeonBlocked = Boolean(game.dungeon);
   const intendedAction: OathAction | null =
-    !rep || !currentIsNewOrNull || !oathLevelOk || hasOtherFaction
+    !rep || !currentIsNewOrNull || !oathLevelOk || oathDungeonBlocked || hasOtherFaction
       ? null
       : isMemberOfThis
         ? 'exit'
@@ -233,11 +244,18 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
     applyingRef.current = true;
     setBusy(true);
     const action = intendedAction;
-    const res = applyOath(game, npc.id, { action, factionId: rep.factionId });
+    // Намерение привязано к показанной цене и состоянию членства: устаревшее
+    // подтверждение (например, старое «бесплатно» после выхода) движок отклонит.
+    const res = applyOath(game, npc.id, {
+      action,
+      factionId: rep.factionId,
+      cost: intendedCost,
+      hasSworn: game.character.hasSworn === true,
+    });
     if (res.ok) {
       const saved = await onChange(res.state);
       if (saved === false) {
-        setFlash('Изменение не сохранено в браузере. Перезагрузите страницу и попробуйте снова.');
+        setFlash(saveFailedText);
       } else if (action === 'enter') {
         playSound('levelup', sound);
         setFlash(`Присяга принесена: фракция «${repFaction?.title ?? rep.factionId}». Бонусы уже действуют.`);
@@ -462,6 +480,10 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
                   этого он остаётся нейтралом.
                 </p>
               </div>
+            ) : oathDungeonBlocked ? (
+              <div className="oath-blocked">
+                <p>{oathErrorText('dungeon')}</p>
+              </div>
             ) : hasOtherFaction ? (
               <div className="oath-blocked">
                 <p>
@@ -512,7 +534,12 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
                 </div>
 
                 {confirmAction === intendedAction && canConfirm ? (
-                  <div className="oath-confirm" role="group" aria-label="Подтверждение присяги">
+                  <div
+                    ref={confirmGroupRef}
+                    className="oath-confirm"
+                    role="group"
+                    aria-label="Подтверждение присяги"
+                  >
                     <p className="oath-confirm-text">
                       {intendedAction === 'enter'
                         ? `Подтвердите присягу фракции «${repFaction.title}».`

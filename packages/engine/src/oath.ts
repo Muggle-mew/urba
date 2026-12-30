@@ -23,6 +23,7 @@ export type OathRefusalReason =
   | 'level' // уровень ниже OATH_RULES.minLevel (11)
   | 'representative' // NPC не представитель или не в текущей локации
   | 'leave-first' // герой уже в другой фракции: сначала выход у своего представителя
+  | 'dungeon' // герой в подземелье: представитель оформляет присягу только вне его
   | 'gold'; // не хватает крышек на операцию
 
 export type OathQuote =
@@ -37,6 +38,17 @@ export interface OathIntent {
    * Для выхода — `null` (нейтрал) или текущая фракция; можно не передавать.
    */
   factionId?: FactionId | null;
+  /**
+   * Цена, показанная игроку при открытии подтверждения. Если она изменилась
+   * (например, старый бесплатный intent остался после выхода и повторного входа),
+   * подтверждение отклоняется как устаревшее, а не списывает другую сумму.
+   */
+  cost?: number;
+  /**
+   * Ожидаемое состояние членства (`character.hasSworn`) на момент подтверждения.
+   * Старый бесплатный intent первого входа после выхода больше не совпадает.
+   */
+  hasSworn?: boolean;
 }
 
 /** Коды отказа применения присяги: причины расчёта плюс занятость героя и устаревшее подтверждение. */
@@ -114,6 +126,8 @@ function draftForGame(state: GameState, npcId: string): OathRefusal | OathApprov
   if (state.version !== STAGE_A_SAVE_VERSION || !(faction === null || isStageAFaction(faction))) {
     return { ok: false, reason: 'legacy' };
   }
+  // В подземелье представитель не оформляет присягу: сначала нужно покинуть его.
+  if (state.dungeon) return { ok: false, reason: 'dungeon' };
   const level = state.character.level;
   const locationId = state.locationId;
   const gold = state.gold;
@@ -137,8 +151,13 @@ function intentMatches(
   intent: OathIntent,
   approval: OathApproval,
   currentFaction: FactionId | null,
+  currentHasSworn: boolean,
 ): boolean {
   if (intent.action !== approval.action) return false;
+  // Подтверждение привязано к показанной цене и состоянию членства: устаревший
+  // бесплатный intent не должен молча списать 500 крышек после выхода.
+  if (intent.cost !== undefined && intent.cost !== approval.cost) return false;
+  if (intent.hasSworn !== undefined && intent.hasSworn !== currentHasSworn) return false;
   if (intent.factionId === undefined) return true;
   if (approval.action === 'enter') return intent.factionId === approval.next.factionId;
   // Выход: подтверждение могло быть привязано к уходящей фракции или к нейтралу.
@@ -156,11 +175,16 @@ function intentMatches(
  * после вступления (или выхода после выхода) отклоняется с 'intent' и ничего не меняет.
  * Поэтому двойной клик по «Вступить» не превращается в выход: при нехватке крышек на выход
  * он вернёт 'intent' (действие уже другое), а не 'gold'.
+ *
+ * `now` нужен для таймера восстановления HP: если присяга повысила максимум HP, а герой
+ * был на старом максимуме, отсчёт восстановления начинается с момента присяги, а не с
+ * прежней метки «полного» HP (иначе тики за время полного здоровья начислились бы сразу).
  */
 export function applyOath(
   state: GameState,
   npcId: string,
   intent?: OathIntent,
+  now: number = Date.now(),
 ): OathApplyResult {
   // Пока герой в пути или в незавершённом бою, представитель не оформляет присягу.
   if (state.travel) return { ok: false, state, error: 'travel' };
@@ -170,9 +194,10 @@ export function applyOath(
   if (!availability.ok) return { ok: false, state, error: availability.reason };
 
   const currentFaction = state.character.faction;
+  const currentHasSworn = state.character.hasSworn === true;
   const factionForIntent: FactionId | null =
     currentFaction !== null && isStageAFaction(currentFaction) ? currentFaction : null;
-  if (intent && !intentMatches(intent, availability, factionForIntent)) {
+  if (intent && !intentMatches(intent, availability, factionForIntent, currentHasSworn)) {
     return { ok: false, state, error: 'intent' };
   }
   if (state.gold < availability.cost) return { ok: false, state, error: 'gold' };
@@ -184,9 +209,19 @@ export function applyOath(
   };
   // Выход снижает максимум HP (Устав) или заряда (Контур): текущие значения ограничиваем.
   // Вход максимумы не снижает, поэтому hp/spirit остаются прежними и не растут.
+  const oldDerived = recalcDerived(state.character, state.equipment);
   const derived = recalcDerived(nextCharacter, state.equipment);
   nextCharacter.hp = Math.min(state.character.hp, derived.maxHp);
   nextCharacter.spirit = Math.min(state.character.spirit, derived.maxSpirit);
+  // Таймер восстановления:
+  // 1) максимум HP вырос, а герой был на старом максимуме → отсчёт с момента присяги;
+  // 2) выход ограничил HP новым (меньшим) максимумом → герой снова полон, отсчёт с этого момента;
+  // 3) раненый герой сохраняет прежнюю метку — накопленные тики не теряются.
+  if (derived.maxHp > oldDerived.maxHp && state.character.hp >= oldDerived.maxHp) {
+    nextCharacter.hpUpdatedAt = now;
+  } else if (state.character.hp > derived.maxHp && nextCharacter.hp >= derived.maxHp) {
+    nextCharacter.hpUpdatedAt = now;
+  }
 
   return {
     ok: true,

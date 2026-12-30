@@ -2,7 +2,7 @@
 // Старый ключ urba-save не читается и не изменяется: он остаётся для отката на прежнюю версию.
 import { SAVE_KEY, STAGE_A_SAVE_KEY, STAGE_A_SAVE_VERSION } from '@urba/shared';
 import type { GameRepository, GameState } from '@urba/shared';
-import { migrate, validateStageASave } from '@urba/engine';
+import { migrate, normalizeStageASave, type StageASaveProblem } from '@urba/engine';
 import { browserStorage } from './localGameRepository';
 
 /**
@@ -21,6 +21,19 @@ export function hasLegacySave(getStorage: () => Storage | null = browserStorage)
   }
 }
 
+/**
+ * Результат осмотра нового профиля. App обязан различать эти случаи:
+ * отсутствие записи (можно создавать героя), ошибку доступа (нельзя писать поверх
+ * исходника, нужен экран восстановления) и повреждение/несовместимость (тоже
+ * восстановление, исходник не затирается).
+ */
+export type StageASaveInspection =
+  | { status: 'ready'; state: GameState; normalized: boolean }
+  | { status: 'empty' }
+  | { status: 'corrupt'; problem: StageASaveProblem }
+  | { status: 'read-error'; error: unknown }
+  | { status: 'unavailable' };
+
 export class StageAGameRepository implements GameRepository {
   private readonly key: string;
   private readonly getStorage: () => Storage | null;
@@ -30,30 +43,44 @@ export class StageAGameRepository implements GameRepository {
     this.getStorage = getStorage;
   }
 
-  async load(): Promise<GameState | null> {
+  /**
+   * Осмотр записи без права записи. `getItem`, бросивший исключение, — это read-error,
+   * а не «профиля нет»: иначе App открыл бы создание поверх существующего героя.
+   */
+  async inspect(): Promise<StageASaveInspection> {
     const st = this.getStorage();
-    if (!st) return null;
+    if (!st) return { status: 'unavailable' };
     let text: string | null;
     try {
       text = st.getItem(this.key);
     } catch (e) {
       console.warn('Не удалось прочитать сохранение новой версии:', e);
-      return null;
+      return { status: 'read-error', error: e };
     }
-    if (!text) return null;
+    if (text === null) return { status: 'empty' };
     let raw: unknown;
     try {
       raw = JSON.parse(text);
     } catch (e) {
       console.warn('Повреждённое сохранение новой версии:', e);
-      return null;
+      return { status: 'corrupt', problem: 'json' };
     }
     // Никакой миграции v1/v2: чужой формат в новом ключе отклоняется.
-    if (!validateStageASave(raw)) {
+    const result = normalizeStageASave(raw);
+    if (!result.ok) {
       console.warn('Сохранение новой версии несовместимо или повреждено.');
-      return null;
+      return { status: 'corrupt', problem: result.problem };
     }
-    return raw;
+    return { status: 'ready', state: result.state, normalized: result.normalized };
+  }
+
+  /**
+   * Совместимый API: готовый герой или null. Для решения «создавать / восстанавливать»
+   * App использует inspect(): null здесь не означает отсутствие записи.
+   */
+  async load(): Promise<GameState | null> {
+    const res = await this.inspect();
+    return res.status === 'ready' ? res.state : null;
   }
 
   /** Ошибка записи должна быть видна интерфейсу: не глотаем исключение. */
@@ -69,7 +96,11 @@ export class StageAGameRepository implements GameRepository {
     }
   }
 
-  /** Сбрасывает только новый профиль; старая запись для отката остаётся на месте. */
+  /**
+   * Сбрасывает только новый профиль; старая запись для отката остаётся на месте.
+   * Отказ removeItem (или нечитаемая проверка удаления) — ошибка: App не должен
+   * открывать создание, пока ключ v3 не удалён.
+   */
   async reset(): Promise<void> {
     const st = this.getStorage();
     if (!st) return;
@@ -77,6 +108,19 @@ export class StageAGameRepository implements GameRepository {
       st.removeItem(this.key);
     } catch (e) {
       console.warn('Не удалось сбросить сохранение новой версии:', e);
+      throw new Error('Не удалось сбросить профиль: хранилище браузера не приняло удаление.');
+    }
+    // Удаление считаем успешным только после проверки: removeItem может не бросить ошибку,
+    // но фактически не удалить запись (поведение расширений/приватного режима).
+    let remaining: string | null;
+    try {
+      remaining = st.getItem(this.key);
+    } catch (e) {
+      console.warn('Не удалось проверить сброс сохранения новой версии:', e);
+      throw new Error('Не удалось проверить сброс профиля: хранилище браузера недоступно для чтения.');
+    }
+    if (remaining !== null) {
+      throw new Error('Профиль не удалось сбросить: запись всё ещё в хранилище.');
     }
   }
 }
