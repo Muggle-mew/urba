@@ -196,6 +196,11 @@ try {
       s.dungeon = null;
       s.battleSource = 'location';
       s.gold = 1000;
+      // Полный герой 11-го уровня (196/196, 30/30): фоновый тикер не лечит и не
+      // перезаписывает сохранение, пока тест намеренно отключает setItem.
+      s.character.hp = 196;
+      s.character.spirit = 30;
+      s.character.hpUpdatedAt = Date.now();
     });
     const { ctx, page } = await seeded(raw);
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });

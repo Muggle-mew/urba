@@ -3106,6 +3106,16 @@ h3 {
   .banner.banner-error {
     border-color: rgba(224, 85, 85, 0.6);
   }
+  /* Сообщение NPC не должно фиксироваться поверх кнопок присяги/заданий. */
+  .npc-shell .banner {
+    position: static;
+    transform: none;
+    max-width: none;
+    margin: 10px 0 0;
+    z-index: auto;
+    border-radius: 8px;
+    box-shadow: none;
+  }
 
   /* Экран локации */
   .location-shell {
