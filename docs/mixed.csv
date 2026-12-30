@@ -1,0 +1,3 @@
+mode,starts,reached,phase2,victory,defeat,draw,bossDefeat,bossDraw,winsAfterPhase2,lossesAfterPhase2,drawsAfterPhase2,totalBossTurns,totalHpAtBoss,totalLevelAtBoss,stimUsed
+solo,3000,3000,3000,1468,1532,0,1532,0,1468,1532,0,39886,423000,12000,0
+route,3000,3000,2992,1344,1656,0,1656,0,1344,1648,0,37576,396809,15458,2261
