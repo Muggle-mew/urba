@@ -1,6 +1,6 @@
 // #21: NPC мира v4. Один NPC может иметь несколько ролей: разговор, лавка, задания,
 // лечение, присяга. Данные — WORLD21_NPCS, задания — движок world*, присяга — правила #12.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   BALANCE,
   FACTION_REPS,
@@ -67,6 +67,9 @@ const TYPE_LABELS: Record<string, string> = {
   post: 'Пост',
 };
 
+/** #21: в новом мире v4 Контур принимает только с 20-го уровня (см. quoteOathForGame в движке). */
+const KONTUR_WORLD_MIN_LEVEL = 20;
+
 function oathChanges(game: GameState, nextFaction: FactionId | null) {
   const nextCharacter = { ...game.character, faction: nextFaction, hasSworn: true };
   const before = recalcDerived(game.character, game.equipment);
@@ -115,8 +118,37 @@ export function WorldNpc({ game, npcId, initialTab, onChange, onBack }: Props) {
   const [busy, setBusy] = useState(false);
   const [confirmAction, setConfirmAction] = useState<'enter' | 'exit' | null>(null);
   const applyingRef = useRef(false);
+  const layoutRef = useRef<HTMLElement | null>(null);
+  const tabsRef = useRef<HTMLElement | null>(null);
   const sound = game.settings.sound;
   const location = WORLD21_LOCATION_BY_ID[game.locationId];
+
+  // #21 аудит: при входе в диалог и смене вкладки показываем начало раздела, а не унаследованную
+  // прокрутку локации/предыдущей вкладки. На десктопе скроллится .npc-layout, на мобильных — окно.
+  // Подводим строку вкладок под шапку: тогда видны вкладки, заголовок раздела и цель первого задания,
+  // а фокус на нажатой вкладке остаётся в области просмотра.
+  useLayoutEffect(() => {
+    const layout = layoutRef.current;
+    const tabs = tabsRef.current;
+    const topBar = document.querySelector<HTMLElement>('.npc-shell .top-bar');
+    if (!tabs) {
+      if (layout) layout.scrollTop = 0;
+      window.scrollTo(0, 0);
+      return;
+    }
+    const layoutScrolls = Boolean(layout && ['auto', 'scroll'].includes(getComputedStyle(layout).overflowY));
+    if (layoutScrolls && layout) {
+      const layoutTop = layout.getBoundingClientRect().top;
+      const tabsTop = tabs.getBoundingClientRect().top;
+      layout.scrollTop = Math.max(0, layout.scrollTop + tabsTop - layoutTop - 8);
+      window.scrollTo(0, 0);
+      return;
+    }
+    if (layout) layout.scrollTop = 0;
+    const topBarHeight = topBar ? topBar.getBoundingClientRect().height : 0;
+    const tabsTop = tabs.getBoundingClientRect().top + window.scrollY;
+    window.scrollTo(0, Math.max(0, tabsTop - topBarHeight - 8));
+  }, [tab, npcId]);
 
   useEffect(() => {
     if (confirmAction) requestAnimationFrame(() => document.querySelector<HTMLElement>('.oath-confirm .btn-primary')?.focus({ preventScroll: true }));
@@ -144,6 +176,8 @@ export function WorldNpc({ game, npcId, initialTab, onChange, onBack }: Props) {
   const rep = FACTION_REPS.find((r) => r.npcId === npc.id);
   const quote = rep ? quoteOathForGame(game, npc.id) : null;
   const repFaction = rep ? STAGE_A_FACTIONS[rep.factionId] : undefined;
+  const isKonturWorld = rep?.factionId === 'kontur' && game.version >= WORLD_SAVE_VERSION;
+  const oathMinLevel = isKonturWorld ? KONTUR_WORLD_MIN_LEVEL : OATH_RULES.minLevel;
   const currentDef = factionConfig(game.character.faction);
   const ownRep = FACTION_REPS.find((r) => r.factionId === game.character.faction);
   const ownRepLabel = ownRep
@@ -259,7 +293,7 @@ export function WorldNpc({ game, npcId, initialTab, onChange, onBack }: Props) {
         </div>
       </header>
 
-      <main className="npc-layout">
+      <main className="npc-layout" ref={layoutRef}>
         <section className="npc-card">
           <div className="npc-portrait" aria-hidden="true">
             {npc.icon ? <img className="npc-portrait-img" src={npc.icon} alt="" draggable={false} /> : npcEmoji(npc)}
@@ -272,7 +306,7 @@ export function WorldNpc({ game, npcId, initialTab, onChange, onBack }: Props) {
           </div>
         </section>
 
-        <nav className="npc-tabs" aria-label="Разделы диалога">
+        <nav className="npc-tabs" aria-label="Разделы диалога" ref={tabsRef}>
           {tabs.map((t) => (
             <button
               key={t.id}
@@ -583,15 +617,21 @@ export function WorldNpc({ game, npcId, initialTab, onChange, onBack }: Props) {
               Сейчас: <b>{currentDef.title}</b> · уровень {game.character.level} · крышек {game.gold}.
             </p>
             <p className="hint-text small">
-              Присяга доступна с {OATH_RULES.minLevel}-го уровня и только у представителя выбранной фракции. Первый вход
+              Присяга доступна с {oathMinLevel}-го уровня и только у представителя выбранной фракции. Первый вход
               бесплатный; выход у своего представителя — {OATH_RULES.exitCost} крышек; повторный вход —{' '}
               {OATH_RULES.reentryCost} крышек, даже в прежнюю фракцию. Присяга не обязательна.
             </p>
             <p className="hint-text small oath-bonus-line">{repFaction.description}</p>
-            {rep.factionId === 'kontur' && game.version >= WORLD_SAVE_VERSION && (
+            {isKonturWorld && (
+              <p className="hint-text small" data-oath-charge-note="kontur">
+                Максимум заряда растёт суммарно на +4: +2 от бонуса Контура и ещё +2 от +1 интеллекта.
+              </p>
+            )}
+            {isKonturWorld && (
               <p className="hint-text small">
-                Контур в новом мире принимает только с 20-го уровня. Выход доступен у Мастера Реле в Кузне; повторный
-                вход — 500 крышек и только при достижении 20-го уровня.
+                Контур в новом мире принимает только с {KONTUR_WORLD_MIN_LEVEL}-го уровня и только у Мастера Реле в
+                Кузне. Выход доступен там же; повторный вход — {OATH_RULES.reentryCost} крышек и снова с{' '}
+                {KONTUR_WORLD_MIN_LEVEL}-го уровня.
               </p>
             )}
 
