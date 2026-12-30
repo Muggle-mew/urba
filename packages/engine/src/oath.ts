@@ -38,10 +38,14 @@ export interface OathIntent {
    * Для выхода — `null` (нейтрал) или текущая фракция; можно не передавать.
    */
   factionId?: FactionId | null;
+  /** Цена, показанная игроку при подтверждении: защищает от устаревшего бесплатного/платного intent. */
+  cost?: number;
+  /** Была ли присяга раньше на момент подтверждения (false — первый бесплатный вход). */
+  hasSworn?: boolean;
 }
 
 /** Коды отказа применения присяги: причины расчёта плюс занятость героя и устаревшее подтверждение. */
-export type OathError = OathRefusalReason | 'travel' | 'battle' | 'intent';
+export type OathError = OathRefusalReason | 'travel' | 'battle' | 'dungeon' | 'intent';
 
 export interface OathApplyResult {
   ok: boolean;
@@ -152,8 +156,11 @@ function intentMatches(
   intent: OathIntent,
   approval: OathApproval,
   currentFaction: FactionId | null,
+  currentHasSworn: boolean,
 ): boolean {
   if (intent.action !== approval.action) return false;
+  if (intent.cost !== undefined && intent.cost !== approval.cost) return false;
+  if (intent.hasSworn !== undefined && intent.hasSworn !== currentHasSworn) return false;
   if (intent.factionId === undefined) return true;
   if (approval.action === 'enter') return intent.factionId === approval.next.factionId;
   // Выход: подтверждение могло быть привязано к уходящей фракции или к нейтралу.
@@ -166,19 +173,23 @@ function intentMatches(
  * и — если новые максимумы ниже текущих — hp/spirit. stats и freePoints не трогаются:
  * бонусы фракции считает recalcDerived.
  *
- * Порядок отказов: travel → battle → legacy/level/representative/leave-first → intent → gold.
- * `intent` привязывает подтверждение к действию и фракции: старое подтверждение входа
- * после вступления (или выхода после выхода) отклоняется с 'intent' и ничего не меняет.
+ * Порядок отказов: travel → dungeon → battle → legacy/level/representative/leave-first → intent → gold.
+ * `intent` привязывает подтверждение к действию, фракции, цене и факту прежней присяги:
+ * старое подтверждение входа после вступления/выхода отклоняется с 'intent' и ничего не меняет.
  * Поэтому двойной клик по «Вступить» не превращается в выход: при нехватке крышек на выход
  * он вернёт 'intent' (действие уже другое), а не 'gold'.
+ * `now` нужен, чтобы при повышении максимума HP восстановление начиналось с момента
+ * присяги, а не начисляло тики за время, когда герой был на старом максимуме.
  */
 export function applyOath(
   state: GameState,
   npcId: string,
   intent?: OathIntent,
+  now: number = Date.now(),
 ): OathApplyResult {
   // Пока герой в пути или в незавершённом бою, представитель не оформляет присягу.
   if (state.travel) return { ok: false, state, error: 'travel' };
+  if (state.dungeon) return { ok: false, state, error: 'dungeon' };
   if (state.battle?.status === 'ongoing') return { ok: false, state, error: 'battle' };
 
   const availability = draftForGame(state, npcId);
@@ -187,7 +198,8 @@ export function applyOath(
   const currentFaction = state.character.faction;
   const factionForIntent: FactionId | null =
     currentFaction !== null && isStageAFaction(currentFaction) ? currentFaction : null;
-  if (intent && !intentMatches(intent, availability, factionForIntent)) {
+  const currentHasSworn = currentFaction !== null || state.character.hasSworn === true;
+  if (intent && !intentMatches(intent, availability, factionForIntent, currentHasSworn)) {
     return { ok: false, state, error: 'intent' };
   }
   if (state.gold < availability.cost) return { ok: false, state, error: 'gold' };
@@ -199,9 +211,15 @@ export function applyOath(
   };
   // Выход снижает максимум HP (Устав) или заряда (Контур): текущие значения ограничиваем.
   // Вход максимумы не снижает, поэтому hp/spirit остаются прежними и не растут.
+  const previousDerived = recalcDerived(state.character, state.equipment);
   const derived = recalcDerived(nextCharacter, state.equipment);
   nextCharacter.hp = Math.min(state.character.hp, derived.maxHp);
   nextCharacter.spirit = Math.min(state.character.spirit, derived.maxSpirit);
+  // Если герой был на старом максимуме HP, а присяга подняла максимум, отсчёт
+  // восстановления начинается с этого момента. Раненый герой сохраняет свой таймер.
+  if (derived.maxHp > previousDerived.maxHp && state.character.hp >= previousDerived.maxHp) {
+    nextCharacter.hpUpdatedAt = now;
+  }
 
   return {
     ok: true,

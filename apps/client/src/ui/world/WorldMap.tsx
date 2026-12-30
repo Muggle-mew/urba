@@ -11,7 +11,7 @@ import {
   type WorldRegionId,
 } from '@urba/shared';
 import { travelRequirementError, worldTravelError } from '@urba/engine';
-import { NODE_EMOJI, permitText } from './worldDisplay';
+import { boundaryRequirementHint, NODE_EMOJI } from './worldDisplay';
 
 interface Props {
   game: GameState;
@@ -78,8 +78,9 @@ export function WorldMap({
   const adjacent = Boolean(neighborEntry);
   const isHere = selected?.id === game.locationId;
   const travelError = selected && adjacent ? worldTravelError(game, selected.id) : null;
-  const reqError = neighborEntry?.requires ? travelRequirementError(game, neighborEntry.requires) : null;
-  const selectedPermits = neighborEntry?.requires?.permits ?? [];
+  const requirementHint = neighborEntry?.requires ? boundaryRequirementHint(game, neighborEntry.requires) : null;
+  // Одна подсказка на панель: конкретная цепочка с NPC/действием вместо трёх повторов «нужен допуск».
+  const travelHint = requirementHint ?? travelError;
 
   const roads = currentLoc?.neighbors ?? [];
 
@@ -229,20 +230,21 @@ export function WorldMap({
                         Пограничная дорога в регион «{regionDef?.name}». После перехода откроется карта нового региона.
                       </div>
                     )}
-                    {selectedPermits.length > 0 && (
-                      <div className="hint-text small">Нужно: {permitText(selectedPermits)}.</div>
-                    )}
-                    {reqError && <div className="scene-warning">{reqError}</div>}
                   </div>
                   <button
                     type="button"
                     className="btn btn-primary btn-wide travel-btn"
                     disabled={Boolean(game.travel) || Boolean(travelError)}
+                    title={travelHint ?? undefined}
                     onClick={() => onTravel(selected.id)}
                   >
                     Отправиться в «{selected.name}»
                   </button>
-                  {travelError && <div className="scene-warning">{travelError}</div>}
+                  {travelHint && (
+                    <div className="scene-warning" data-boundary-hint="map">
+                      {travelHint}
+                    </div>
+                  )}
                 </>
               ) : !isCurrentRegion ? (
                 <>

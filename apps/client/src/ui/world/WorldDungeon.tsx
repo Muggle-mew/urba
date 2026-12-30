@@ -22,7 +22,7 @@ import {
 } from '@urba/engine';
 import { InteractiveScene } from '../../components/InteractiveScene';
 import { playSound } from '../sound';
-import { dungeonEmoji } from './worldDisplay';
+import { dungeonEmoji, goldText } from './worldDisplay';
 
 interface Props {
   game: GameState;
@@ -96,7 +96,7 @@ export function WorldDungeon({
     if (!saved) return;
     playSound('buy', sound);
     showFlash(
-      `В контейнере ${res.gold ?? 0} крышек${res.itemName ? ` и предмет «${res.itemName}»` : ''}${
+      `В контейнере ${goldText(res.gold ?? 0)}${res.itemName ? ` и предмет «${res.itemName}»` : ''}${
         res.itemPending ? ' — предмет ждёт места в сумке (отложенная награда)' : ''
       }.`,
     );

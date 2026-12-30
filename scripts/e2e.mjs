@@ -8,6 +8,9 @@ const scripts = [
   'e2e-world21.mjs',
   'e2e-world21-migration.mjs',
   'e2e-world21-depth.mjs',
+  'e2e-world21-audit-save.mjs',
+  'e2e-world21-audit-battle.mjs',
+  'e2e-world21-audit-ui.mjs',
 ];
 
 let failed = false;

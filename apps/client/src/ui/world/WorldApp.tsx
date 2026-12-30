@@ -12,6 +12,7 @@ import {
   getWorldItemDef,
   type BattleRewards,
   type BattleState,
+  type AttackZone,
   type EncounterState,
   type GameState,
   type PlayerAction,
@@ -48,6 +49,7 @@ import {
 } from '@urba/engine';
 import type { WorldMigrationReport } from '@urba/engine';
 import { WorldGameRepository } from '../../repositories/worldGameRepository';
+import type { WorldInspectResult } from '../../repositories/worldGameRepository';
 import type { BattleSummary } from '../App';
 import { BattleScreen } from '../BattleScreen';
 import { CreateScreen } from '../CreateScreen';
@@ -128,11 +130,15 @@ export default function WorldApp() {
   const [migrationError, setMigrationError] = useState<string | null>(null);
   const [migrating, setMigrating] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
+  /** Причина экрана восстановления: ошибка чтения, недоступность хранилища или повреждённый v4. */
+  const [bootKind, setBootKind] = useState<'read-error' | 'unavailable' | 'corrupt' | null>(null);
   const [createNotice, setCreateNotice] = useState<string | null>(null);
   const [confirmBootReset, setConfirmBootReset] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [confirmRestore, setConfirmRestore] = useState(false);
   const gameRef = useRef<GameState | null>(null);
+  /** Позиция прокрутки локации до входа в диалог NPC (мобильные экраны). */
+  const locationScrollRef = useRef(0);
 
   const showToast = useCallback((text: string) => {
     setToast(text);
@@ -143,18 +149,20 @@ export default function WorldApp() {
   const commit = useCallback(
     async (next: GameState): Promise<boolean> => {
       let stamped: GameState = { ...next, savedAt: Date.now() };
+      const toasts: string[] = [];
       if (stamped.version >= 4) {
         if (stamped.migration?.pendingRelocation && !stamped.battle && !stamped.dungeon) {
           const rel = worldCompleteLegacyActivity(stamped);
           if (rel.ok) {
             stamped = rel.state;
-            showToast(
+            toasts.push(
               rel.respawned
                 ? 'Старый бой завершился гибелью: герой возродился в «Убежище 12».'
                 : `Старый поход/бой завершён. Герой переселён в «${locationName(stamped.locationId)}».`,
             );
           } else if (rel.error) {
             setError(rel.error);
+            return false;
           }
         }
         if (!stamped.migration?.pendingRelocation) stamped = worldEnsureEncounters(stamped, stamped.locationId);
@@ -162,72 +170,90 @@ export default function WorldApp() {
         if (flushed.granted.length > 0) {
           stamped = flushed.state;
           const names = flushed.granted.map((g) => getWorldItemDef(g.itemId)?.name ?? g.itemId);
-          showToast(`Из отложенных наград выдано: ${names.join(', ')}.`);
+          toasts.push(`Из отложенных наград выдано: ${names.join(', ')}.`);
         }
         // Выданный из очереди предмет (например, сыворотка О3) должен сразу обновить статус задания.
         stamped = worldRefreshQuestStatuses(stamped);
       }
-      gameRef.current = stamped;
-      setGame(stamped);
       try {
+        // Сначала запись, затем состояние интерфейса: при отказе Storage герой и UI
+        // остаются ровно такими, какими были до действия (в т.ч. присяга и звук).
         await repository.save(stamped);
-        setError(null);
-        return true;
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Не удалось сохранить игру.');
         return false;
       }
+      gameRef.current = stamped;
+      setGame(stamped);
+      setError(null);
+      for (const text of toasts) showToast(text);
+      return true;
     },
     [showToast],
   );
 
   // Загрузка: сначала v4, затем подтверждённый v3 как предпросмотр переноса; ничего не пишем.
+  const applyInspection = useCallback((inspected: WorldInspectResult) => {
+    setBootError(null);
+    setBootKind(null);
+    if (inspected.kind === 'ready') {
+      const prepared = prepareLoadedState(inspected.state);
+      gameRef.current = prepared;
+      setGame(prepared);
+      if (prepared.battle && prepared.battle.status === 'ongoing') {
+        setBattle(prepared.battle);
+        setBattleSource(prepared.battleSource ?? 'location');
+        setScreen('battle');
+      } else if (prepared.dungeon) {
+        setScreen('dungeon');
+      } else {
+        setScreen('location');
+      }
+    } else if (inspected.kind === 'migrate') {
+      setMigration({ preview: inspected.preview, report: inspected.report, v3Text: inspected.v3Text });
+      setScreen('migrate');
+    } else if (inspected.kind === 'empty') {
+      setScreen('create');
+    } else if (inspected.kind === 'corrupt-v3') {
+      if (inspected.canRestoreBackup) {
+        setRestoreError(null);
+        setConfirmRestore(false);
+        setScreen('restore-v3');
+      } else {
+        setCreateNotice('Профиль #12 повреждён или не является подтверждённой версией. Он не изменён и не переносится; можно начать нового героя #21 — старый ключ останется на месте.');
+        setScreen('create');
+      }
+    } else if (inspected.kind === 'corrupt-v4') {
+      setBootKind('corrupt');
+      setBootError('Профиль #21 повреждён. Импорт #12 поверх него не выполняется, чтобы не потерять новый прогресс. Исходные данные не изменены: можно перезагрузить страницу, повторить чтение или осознанно сбросить только v4 — профиль #12 и резервная копия останутся.');
+      setScreen('boot-error');
+    } else if (inspected.kind === 'read-error') {
+      setBootKind('read-error');
+      setBootError('Не удалось прочитать профиль #21: браузер отклонил доступ к хранилищу. Данные не изменены и не перезаписаны. Разрешите доступ к хранилищу и нажмите «Повторить чтение» — исходный герой должен загрузиться; можно также перезагрузить страницу.');
+      setScreen('boot-error');
+    } else {
+      setBootKind('unavailable');
+      setBootError('Хранилище браузера недоступно. Прогресс не сохранится; проверьте настройки браузера, затем нажмите «Повторить чтение» или перезагрузите страницу.');
+      setScreen('boot-error');
+    }
+    setReady(true);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     // Читаем хранилище после первого рендера (как асинхронный репозиторий), чтобы не менять состояние синхронно в effect.
     void Promise.resolve().then(() => {
       if (cancelled) return;
-      const inspected = repository.inspect(Date.now());
-      if (inspected.kind === 'ready') {
-        const prepared = prepareLoadedState(inspected.state);
-        gameRef.current = prepared;
-        setGame(prepared);
-        if (prepared.battle && prepared.battle.status === 'ongoing') {
-          setBattle(prepared.battle);
-          setBattleSource(prepared.battleSource ?? 'location');
-          setScreen('battle');
-        } else if (prepared.dungeon) {
-          setScreen('dungeon');
-        } else {
-          setScreen('location');
-        }
-      } else if (inspected.kind === 'migrate') {
-        setMigration({ preview: inspected.preview, report: inspected.report, v3Text: inspected.v3Text });
-        setScreen('migrate');
-      } else if (inspected.kind === 'empty') {
-        setScreen('create');
-      } else if (inspected.kind === 'corrupt-v3') {
-        if (inspected.canRestoreBackup) {
-          setRestoreError(null);
-          setConfirmRestore(false);
-          setScreen('restore-v3');
-        } else {
-          setCreateNotice('Профиль #12 повреждён или не является подтверждённой версией. Он не изменён и не переносится; можно начать нового героя #21 — старый ключ останется на месте.');
-          setScreen('create');
-        }
-      } else if (inspected.kind === 'corrupt-v4') {
-        setBootError('Профиль #21 повреждён. Импорт #12 поверх него не выполняется, чтобы не потерять новый прогресс. Можно перезагрузить страницу или осознанно сбросить только v4 — профиль #12 и резервная копия останутся.');
-        setScreen('boot-error');
-      } else {
-        setBootError('Хранилище браузера недоступно. Прогресс не сохранится; проверьте настройки браузера и перезагрузите страницу.');
-        setScreen('boot-error');
-      }
-      setReady(true);
+      applyInspection(repository.inspect(Date.now()));
     });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [applyInspection]);
+
+  const handleRetryRead = () => {
+    applyInspection(repository.inspect(Date.now()));
+  };
 
   // Тикер: завершает переход, начисляет восстановление вне боя, сохраняет состояние.
   useEffect(() => {
@@ -309,7 +335,13 @@ export default function WorldApp() {
   };
 
   const handleReset = async () => {
-    await repository.resetWorld();
+    try {
+      await repository.resetWorld();
+    } catch (e) {
+      // Профиль не удалён: остаёмся на месте и показываем причину, а не открываем создание.
+      setError(e instanceof Error ? e.message : 'Не удалось сбросить профиль #21.');
+      return;
+    }
     gameRef.current = null;
     setGame(null);
     setBattle(null);
@@ -317,6 +349,8 @@ export default function WorldApp() {
     setScreen('create');
     setBanner(null);
     setError(null);
+    setBootError(null);
+    setBootKind(null);
     setMigration(null);
     setCreateNotice('Профиль #21 сброшен. Профиль #12 и резервная копия сохранены; при следующей загрузке перенос можно подтвердить заново.');
   };
@@ -324,8 +358,9 @@ export default function WorldApp() {
   const handleToggleSound = () => {
     if (!game) return;
     const next = { ...game, settings: { ...game.settings, sound: !game.settings.sound } };
-    void commit(next);
-    if (next.settings.sound) playSound('click', true);
+    void commit(next).then((saved) => {
+      if (saved && next.settings.sound) playSound('click', true);
+    });
   };
 
   const handleUseItem = (uid: string) => {
@@ -374,6 +409,7 @@ export default function WorldApp() {
       setError('Этот NPC находится в другой локации.');
       return;
     }
+    locationScrollRef.current = window.scrollY;
     const noted = worldOnTalkNpc(game, npcId);
     if (noted !== game) await commit(noted);
     setActiveNpcId(npcId);
@@ -382,6 +418,12 @@ export default function WorldApp() {
     setBanner(null);
     setError(null);
     playSound('click', game.settings.sound);
+  };
+
+  const handleCloseNpc = () => {
+    setActiveNpcId(null);
+    setScreen('location');
+    requestAnimationFrame(() => window.scrollTo(0, locationScrollRef.current));
   };
 
   const handleStartEncounter = (card: EncounterState) => {
@@ -490,9 +532,29 @@ export default function WorldApp() {
     if (current) playSound('victory', current.settings.sound);
   };
 
+  /** #21: выбранные в бою зоны сохраняем сразу, чтобы F5 возвращал к тому же выбору. */
+  const handleZoneChange = (attackZones: AttackZone[], defenseZones: AttackZone[]) => {
+    if (!game || !battle) return;
+    const nextBattle: BattleState = { ...battle, selectedZones: { attackZones, defenseZones } };
+    setBattle(nextBattle);
+    void commit({ ...game, battle: nextBattle, battleSource });
+  };
+
+  /** #21: скрытая вручную обучающая подсказка не должна возвращаться после F5. */
+  const handleDismissTutorial = () => {
+    const current = gameRef.current ?? game;
+    if (!current) return;
+    void commit({ ...current, settings: { ...current.settings, battleTutorialDone: true } });
+  };
+
   const handleTurn = (action: PlayerAction) => {
     if (!battle || battle.status !== 'ongoing' || !game) return;
     const next = resolveTurn(battle, action, createRng(nextSeed()));
+    // Фиксируем выбор зон в самом бое: после хода и F5 он останется прежним.
+    next.selectedZones = action.selectedZones ?? battle.selectedZones ?? {
+      attackZones: [...action.attackZones],
+      defenseZones: [...action.defenseZones],
+    };
     const sound = game.settings.sound;
     setBattle(next);
     if (next.player.hp < battle.player.hp) playSound('hit', sound);
@@ -665,8 +727,13 @@ export default function WorldApp() {
   const handleCloseLore = () => setScreen(loreReturn);
 
   const handleBootReset = async () => {
-    await repository.resetWorld();
-    window.location.reload();
+    try {
+      await repository.resetWorld();
+      window.location.reload();
+    } catch (e) {
+      setConfirmBootReset(false);
+      setBootError(e instanceof Error ? e.message : 'Не удалось сбросить профиль #21. Исходные данные не изменены.');
+    }
   };
 
   const handleRestoreV3 = async () => {
@@ -701,6 +768,11 @@ export default function WorldApp() {
           <h1 className="migration-title">Нужно восстановление</h1>
           <p className="create-lead">{bootError}</p>
           <div className="modal-actions">
+            {(bootKind === 'read-error' || bootKind === 'unavailable') && (
+              <button type="button" className="btn btn-primary" onClick={handleRetryRead}>
+                Повторить чтение
+              </button>
+            )}
             <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
               Перезагрузить
             </button>
@@ -721,7 +793,8 @@ export default function WorldApp() {
           </div>
           <p className="hint-text small">
             Сброс удалит только новый ключ v4. Профиль #12 и резервная копия останутся; при следующем запуске можно
-            будет подтвердить перенос заново.
+            будет подтвердить перенос заново. Сброс недоступен, пока чтение хранилища не восстановится, либо выполняется
+            только по явному подтверждению — автоматически данные не затираются.
           </p>
         </div>
       </div>
@@ -838,6 +911,8 @@ export default function WorldApp() {
         onTurn={handleTurn}
         onClose={handleLeaveBattle}
         onUseItem={handleUseItem}
+        onZoneChange={handleZoneChange}
+        onDismissTutorial={handleDismissTutorial}
       />
     );
   } else if (screen === 'inventory') {
@@ -911,10 +986,7 @@ export default function WorldApp() {
         npcId={activeNpcId}
         initialTab={activeNpcTab}
         onChange={commit}
-        onBack={() => {
-          setActiveNpcId(null);
-          setScreen('location');
-        }}
+        onBack={handleCloseNpc}
       />
     );
   } else {

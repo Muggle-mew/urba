@@ -7,7 +7,7 @@ import {
   WORLD_SAVE_VERSION,
 } from '@urba/shared';
 import type { GameState } from '@urba/shared';
-import { migrateV3ToV4, validateStageASave, validateWorldSave } from '@urba/engine';
+import { migrateV3ToV4, normalizeStageASave, normalizeWorldSave, validateStageASave, validateWorldSave } from '@urba/engine';
 import type { WorldMigrationReport } from '@urba/engine';
 import { browserStorage } from './localGameRepository';
 
@@ -24,13 +24,17 @@ export type WorldInspectResult =
   | { kind: 'empty' }
   | { kind: 'corrupt-v3'; canRestoreBackup: boolean }
   | { kind: 'corrupt-v4' }
+  /** Доступ к хранилищу отклонён при чтении: это не отсутствие профиля. */
+  | { kind: 'read-error' }
   | { kind: 'unavailable' };
 
-function readText(storage: Storage, key: string): string | null {
+type ReadResult = { ok: true; value: string | null } | { ok: false };
+
+function readText(storage: Storage, key: string): ReadResult {
   try {
-    return storage.getItem(key);
+    return { ok: true, value: storage.getItem(key) };
   } catch {
-    return null;
+    return { ok: false };
   }
 }
 
@@ -45,18 +49,23 @@ export function inspectWorldStorage(
   const storage = getStorage();
   if (!storage) return { kind: 'unavailable' };
 
-  const v4Text = readText(storage, WORLD_SAVE_KEY);
+  const v4Read = readText(storage, WORLD_SAVE_KEY);
+  if (!v4Read.ok) return { kind: 'read-error' };
+  const v4Text = v4Read.value;
   if (v4Text !== null) {
     try {
       const raw: unknown = JSON.parse(v4Text);
-      if (validateWorldSave(raw)) return { kind: 'ready', state: raw };
+      const normalized = normalizeWorldSave(raw);
+      if (normalized) return { kind: 'ready', state: normalized };
     } catch {
       // повреждённый v4: не импортируем v3 поверх нового прогресса
     }
     return { kind: 'corrupt-v4' };
   }
 
-  const v3Text = readText(storage, STAGE_A_SAVE_KEY);
+  const v3Read = readText(storage, STAGE_A_SAVE_KEY);
+  if (!v3Read.ok) return { kind: 'read-error' };
+  const v3Text = v3Read.value;
   if (v3Text === null) return { kind: 'empty' };
   let rawV3: unknown;
   try {
@@ -64,16 +73,20 @@ export function inspectWorldStorage(
   } catch {
     return corruptV3(storage);
   }
-  if (!validateStageASave(rawV3)) return corruptV3(storage);
-  const result = migrateV3ToV4(rawV3, now);
+  // Нормализуем только безопасные поля (settings, loadout боя); исходный текст v3
+  // остаётся неприкосновенным и сверяется побайтно при подтверждении переноса.
+  const normalizedV3 = normalizeStageASave(rawV3);
+  if (!normalizedV3) return corruptV3(storage);
+  const result = migrateV3ToV4(normalizedV3, now);
   if (!result.state || !result.report) return corruptV3(storage);
   return { kind: 'migrate', preview: result.state, report: result.report, v3Text };
 }
 
 /** Повреждён v3: сообщаем, есть ли валидная резервная копия для восстановления. */
 function corruptV3(storage: Storage): WorldInspectResult {
-  const backup = readText(storage, WORLD_MIGRATION_BACKUP_KEY);
-  if (backup === null) return { kind: 'corrupt-v3', canRestoreBackup: false };
+  const backupRead = readText(storage, WORLD_MIGRATION_BACKUP_KEY);
+  if (!backupRead.ok || backupRead.value === null) return { kind: 'corrupt-v3', canRestoreBackup: false };
+  const backup = backupRead.value;
   try {
     const raw: unknown = JSON.parse(backup);
     return { kind: 'corrupt-v3', canRestoreBackup: validateStageASave(raw) };
@@ -116,14 +129,18 @@ export class WorldGameRepository {
     const storage = this.getStorage();
     if (!storage) throw new Error('Хранилище браузера недоступно — перенос невозможен.');
 
-    const existingV4 = readText(storage, WORLD_SAVE_KEY);
-    if (existingV4 !== null) throw new Error('Профиль #21 уже существует. Обновите страницу — импорт v3 поверх него не выполняется.');
-    const currentV3 = readText(storage, STAGE_A_SAVE_KEY);
+    const existingV4Read = readText(storage, WORLD_SAVE_KEY);
+    if (!existingV4Read.ok) throw new Error('Не удалось прочитать хранилище. Перенос отменён, данные не изменены.');
+    if (existingV4Read.value !== null) throw new Error('Профиль #21 уже существует. Обновите страницу — импорт v3 поверх него не выполняется.');
+    const currentV3Read = readText(storage, STAGE_A_SAVE_KEY);
+    if (!currentV3Read.ok) throw new Error('Не удалось прочитать профиль #12. Перенос отменён, данные не изменены.');
+    const currentV3 = currentV3Read.value;
     if (currentV3 === null) throw new Error('Профиль #12 не найден — переносить нечего.');
     if (currentV3 !== v3Text) throw new Error('Профиль #12 изменился после предпросмотра. Обновите страницу и проверьте перенос заново.');
 
     const rawV3: unknown = JSON.parse(currentV3);
-    if (!validateStageASave(rawV3)) throw new Error('Профиль #12 не прошёл проверку.');
+    const normalizedV3 = normalizeStageASave(rawV3);
+    if (!normalizedV3) throw new Error('Профиль #12 не прошёл проверку.');
 
     // 1. Точная резервная копия и сверка байтов.
     try {
@@ -132,12 +149,13 @@ export class WorldGameRepository {
       console.warn('Не удалось создать резервную копию v3:', e);
       throw new Error('Не удалось создать резервную копию профиля #12. Перенос отменён, исходные данные не изменены.');
     }
-    if (readText(storage, WORLD_MIGRATION_BACKUP_KEY) !== currentV3) {
+    const backupRead = readText(storage, WORLD_MIGRATION_BACKUP_KEY);
+    if (!backupRead.ok || backupRead.value !== currentV3) {
       throw new Error('Резервная копия профиля #12 не совпала с оригиналом. Перенос отменён.');
     }
 
     // 2. Преобразование в памяти и проверка v4 до записи.
-    const result = migrateV3ToV4(rawV3, now);
+    const result = migrateV3ToV4(normalizedV3, now);
     if (!result.state || !result.report) throw new Error(result.error ?? 'Не удалось преобразовать профиль #12.');
     if (!validateWorldSave(result.state)) throw new Error('Результат переноса не прошёл проверку схемы v4. Запись отменена.');
     const payload: GameState = { ...result.state, version: WORLD_SAVE_VERSION, savedAt: now };
@@ -160,7 +178,8 @@ export class WorldGameRepository {
     }
 
     // 4. Повторная сверка источника: v3 не должен был измениться.
-    if (readText(storage, STAGE_A_SAVE_KEY) !== currentV3) {
+    const afterV3Read = readText(storage, STAGE_A_SAVE_KEY);
+    if (!afterV3Read.ok || afterV3Read.value !== currentV3) {
       // Не оставляем v4, собранный из уже устаревшего источника: иначе следующий запуск
       // прочитал бы его как основной профиль. Резервная копия и текущий v3 остаются.
       try {
@@ -176,11 +195,12 @@ export class WorldGameRepository {
   /** Сбрасывает только v4. Профиль #12 и резервная копия остаются для отката. */
   async resetWorld(): Promise<void> {
     const storage = this.getStorage();
-    if (!storage) return;
+    if (!storage) throw new Error('Хранилище браузера недоступно — профиль #21 не сброшен.');
     try {
       storage.removeItem(WORLD_SAVE_KEY);
     } catch (e) {
       console.warn('Не удалось сбросить профиль v4:', e);
+      throw new Error('Не удалось сбросить профиль #21: браузер отклонил удаление. Профиль не изменён.');
     }
   }
 
@@ -191,10 +211,14 @@ export class WorldGameRepository {
   async restoreV3FromBackup(): Promise<void> {
     const storage = this.getStorage();
     if (!storage) throw new Error('Хранилище браузера недоступно — восстановление невозможно.');
-    if (readText(storage, WORLD_SAVE_KEY) !== null) {
+    const existing = readText(storage, WORLD_SAVE_KEY);
+    if (!existing.ok) throw new Error('Не удалось прочитать хранилище — восстановление отменено.');
+    if (existing.value !== null) {
       throw new Error('Профиль #21 уже существует: восстанавливать v3 поверх него нельзя.');
     }
-    const backup = readText(storage, WORLD_MIGRATION_BACKUP_KEY);
+    const backupRead = readText(storage, WORLD_MIGRATION_BACKUP_KEY);
+    if (!backupRead.ok) throw new Error('Не удалось прочитать резервную копию профиля #12.');
+    const backup = backupRead.value;
     if (backup === null) throw new Error('Резервная копия профиля #12 не найдена.');
     let raw: unknown;
     try {
@@ -209,7 +233,8 @@ export class WorldGameRepository {
       console.warn('Не удалось восстановить v3 из резервной копии:', e);
       throw new Error('Не удалось записать восстановленный профиль #12. Проверьте доступ к хранилищу.');
     }
-    if (readText(storage, STAGE_A_SAVE_KEY) !== backup) {
+    const check = readText(storage, STAGE_A_SAVE_KEY);
+    if (!check.ok || check.value !== backup) {
       throw new Error('Восстановленный профиль #12 не совпал с резервной копией.');
     }
   }

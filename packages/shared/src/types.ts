@@ -508,6 +508,15 @@ export interface BattleState {
   encounterId?: string;
   /** #21: версия правил, по которой идёт бой (старый бой после переноса — v3). */
   rules?: 'v3' | 'v4';
+  /**
+   * #21: выбранные игроком зоны атаки/защиты в текущем бою. Сохраняются, чтобы F5
+   * возвращал к тому же выбору, а не сбрасывал его на значения по умолчанию.
+   * Отсутствуют у старых боёв и у нового боя до первого выбора зон.
+   */
+  selectedZones?: {
+    attackZones: AttackZone[];
+    defenseZones: AttackZone[];
+  };
   log: LogEntry[];
   history: TurnHistory[];
   rewards: BattleRewards;
@@ -518,6 +527,11 @@ export interface PlayerAction {
   defenseZones: AttackZone[];
   abilityId?: string;
   comboId?: string;
+  /** #21: выбранные в UI зоны на момент хода (сохраняются в бой для F5). */
+  selectedZones?: {
+    attackZones: AttackZone[];
+    defenseZones: AttackZone[];
+  };
 }
 
 export interface AiAction {

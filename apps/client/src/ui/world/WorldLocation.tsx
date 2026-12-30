@@ -12,7 +12,6 @@ import {
   WORLD21_REGION_BY_ID,
   factionConfig,
   getWorldItemDef,
-  levelRangeText,
 } from '@urba/shared';
 import type { EncounterState, EnemyDef, GameState, InventoryItem } from '@urba/shared';
 import type { WorldRegionId } from '@urba/shared';
@@ -32,7 +31,7 @@ import { ChatPanel } from '../ChatPanel';
 import { HeroPanel } from '../HeroPanel';
 import { playSound } from '../sound';
 import { WorldQuestsPanel } from './WorldQuestsPanel';
-import { enemyEmoji, npcEmoji, npcRoleTitle } from './worldDisplay';
+import { boundaryRequirementHint, enemyEmoji, goldText, npcEmoji, npcRoleTitle } from './worldDisplay';
 import type { NpcTab } from './worldTypes';
 
 interface Props {
@@ -83,12 +82,14 @@ export function WorldLocation({
 }: Props) {
   const [flash, setFlash] = useState<string | null>(null);
   const [pendingCard, setPendingCard] = useState<EncounterState | null>(null);
+  const [pendingDungeon, setPendingDungeon] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const loc = WORLD21_LOCATION_BY_ID[game.locationId];
   const region = loc ? WORLD21_REGION_BY_ID[loc.region as WorldRegionId] : undefined;
   const city = loc?.cityId ? WORLD21_CITY_BY_ID[loc.cityId] : undefined;
   const faction = factionConfig(game.character.faction);
   const dungeons = useMemo(() => WORLD21_DUNGEONS.filter((d) => d.locationId === game.locationId), [game.locationId]);
+  const pendingDungeonDef = pendingDungeon ? dungeons.find((d) => d.id === pendingDungeon) : undefined;
   const encounters = game.world?.encounters[game.locationId] ?? [];
   const travelling = Boolean(game.travel);
   const secondsLeft = worldTravelRemaining(game);
@@ -125,11 +126,11 @@ export function WorldLocation({
     ? loc.neighbors
         .map((n) => {
           if (!n.requires) return null;
-          const reason = travelRequirementError(game, n.requires);
-          if (!reason) return null;
-          return `${WORLD21_LOCATION_BY_ID[n.id]?.name ?? n.id} — ${reason}`;
+          const hint = boundaryRequirementHint(game, n.requires);
+          if (!hint) return null;
+          return { id: n.id, name: WORLD21_LOCATION_BY_ID[n.id]?.name ?? n.id, hint };
         })
-        .filter((line): line is string => Boolean(line))
+        .filter((road): road is { id: string; name: string; hint: string } => Boolean(road))
     : [];
 
   const consumableGroups: { item: InventoryItem; count: number }[] = [];
@@ -191,6 +192,25 @@ export function WorldLocation({
     const card = pendingCard;
     setPendingCard(null);
     onStartEncounter(card);
+  };
+
+  // #21 аудит: вход ниже рекомендуемого уровня не запрещаем, но предупреждаем о сложности
+  // и потере прогресса похода при выходе (добыча остаётся). В диапазоне/выше — вход как раньше.
+  const handleEnterDungeonClick = (dungeonId: string) => {
+    const def = dungeons.find((d) => d.id === dungeonId);
+    if (!def) return;
+    if (game.character.level < def.levelRange[0]) {
+      setPendingDungeon(dungeonId);
+      return;
+    }
+    onEnterDungeon(dungeonId);
+  };
+
+  const handleDungeonConfirm = () => {
+    if (!pendingDungeon) return;
+    const dungeonId = pendingDungeon;
+    setPendingDungeon(null);
+    onEnterDungeon(dungeonId);
   };
 
   if (!loc) return null;
@@ -308,13 +328,14 @@ export function WorldLocation({
                 const target = WORLD21_LOCATION_BY_ID[n.id];
                 if (!target) return null;
                 const reqError = n.requires ? travelRequirementError(game, n.requires) : null;
+                const reqHint = n.requires ? boundaryRequirementHint(game, n.requires) : null;
                 return (
                   <button
                     key={n.id}
                     type="button"
                     className="btn btn-ghost btn-small travel-btn"
                     disabled={travelling || Boolean(reqError)}
-                    title={reqError ?? undefined}
+                    title={travelling ? 'Переход уже идёт — дождитесь прибытия.' : reqHint ?? reqError ?? undefined}
                     data-travel-to={n.id}
                     onClick={() => onTravel(n.id)}
                   >
@@ -327,10 +348,13 @@ export function WorldLocation({
               })}
             </div>
             {lockedRoads.length > 0 && (
-              <p className="hint-text small world-gate-hint">
-                Закрытые дороги: {lockedRoads.join(' · ')}. Допуск Соли даёт водяная печать (О6), допуск Кузни — груз
-                для литейной (С6); Контур доступен с 20-го уровня.
-              </p>
+              <div className="hint-text small world-gate-hint" data-boundary-hint="location">
+                {lockedRoads.map((road) => (
+                  <p key={road.id} data-boundary-road={road.id}>
+                    <b>{road.name}</b>: {road.hint}
+                  </p>
+                ))}
+              </div>
             )}
           </section>
 
@@ -356,7 +380,7 @@ export function WorldLocation({
                         <div className="encounter-name">{base.name}</div>
                         <div className="encounter-meta">{formatEnemy(scaled)}</div>
                         <div className="encounter-reward">
-                          Награда: {scaled.rewards.exp} опыта, {scaled.rewards.gold} крышек
+                          Награда: {scaled.rewards.exp} опыта, {goldText(scaled.rewards.gold)}
                           {scaled.rewards.itemId
                             ? `, «${getWorldItemDef(scaled.rewards.itemId)?.name ?? scaled.rewards.itemId}»`
                             : ''}
@@ -444,14 +468,17 @@ export function WorldLocation({
                     <div className="dungeon-emoji" aria-hidden="true">🕳</div>
                     <div className="dungeon-body">
                       <div className="dungeon-name">{d.name}</div>
-                      <div className="hint-text small">Уровни {levelRangeText(d.levelRange)} · {d.floors} этажа</div>
+                      <div className="hint-text small">
+                        Уровни {d.levelRange[0]}–{d.levelRange[1]} · {d.floors} этажа
+                      </div>
                       <p className="hint-text small">{d.description}</p>
                     </div>
                     <button
                       type="button"
                       className="btn btn-primary btn-small"
+                      data-dungeon-enter={d.id}
                       disabled={travelling || game.character.hp <= 0}
-                      onClick={() => onEnterDungeon(d.id)}
+                      onClick={() => handleEnterDungeonClick(d.id)}
                     >
                       Войти
                     </button>
@@ -578,6 +605,53 @@ export function WorldLocation({
           </div>
         );
       })()}
+
+      {pendingDungeonDef && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Вход в подземелье: ${pendingDungeonDef.name}`}
+          data-dungeon-warning={pendingDungeonDef.id}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setPendingDungeon(null);
+          }}
+        >
+          <div className="modal-card dungeon-level-warning">
+            <div className="location-kicker">Рекомендация по уровню</div>
+            <h2>Войти в «{pendingDungeonDef.name}»?</h2>
+            <p>
+              Рекомендуемые уровни:{' '}
+              <b>
+                {pendingDungeonDef.levelRange[0]}–{pendingDungeonDef.levelRange[1]}
+              </b>
+              . У героя {game.character.level}-й уровень — подземелье может оказаться сложнее, чем обычно.
+            </p>
+            <p>
+              Войти можно и сейчас. Если выйти из подземелья, прогресс похода потеряется, а добыча останется с вами.
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                data-dungeon-action="cancel"
+                autoFocus
+                onClick={() => setPendingDungeon(null)}
+              >
+                Отмена
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                data-dungeon-action="enter"
+                onClick={handleDungeonConfirm}
+              >
+                Войти всё равно
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {confirmReset && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">

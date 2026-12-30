@@ -1,17 +1,127 @@
 // Валидация сохранения (validateSave) и миграция старых форматов.
 import {
+  BALANCE,
+  DUNGEON_BY_ID,
   LOCATION_BY_ID,
   SAVE_KEY,
   SAVE_VERSION,
   STAGE_A_SAVE_VERSION,
+  WORLD21_DUNGEON_BY_ID,
   isStageAFaction,
 } from '@urba/shared';
 import type { DungeonState, Faction, GameState, TravelState } from '@urba/shared';
+import { getPlayerLoadout } from './loadout';
 
 export { SAVE_KEY, SAVE_VERSION };
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function isFiniteNumber(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v);
+}
+
+function isStringArray(v: unknown): v is string[] {
+  return Array.isArray(v) && v.every((entry) => typeof entry === 'string');
+}
+
+/**
+ * Выбранные зоны — 1–2 смежные зоны. Проверяем форму до отрисовки боя, чтобы
+ * повреждённое поле не роняло экран и не открывало недопустимый выбор.
+ */
+function isZoneList(v: unknown, max: number): boolean {
+  if (!Array.isArray(v) || v.length < 1 || v.length > max) return false;
+  if (!v.every((z) => z === 1 || z === 2 || z === 3 || z === 4)) return false;
+  const sorted = [...v].sort((a, b) => a - b);
+  if (new Set(sorted).size !== sorted.length) return false;
+  return sorted.every((z, i) => i === 0 || z === sorted[i - 1] + 1);
+}
+
+/**
+ * Структурная проверка сохранённого активного боя. Намеренно не принимает
+ * завершённый бой: после победы/поражения он должен быть очищен, иначе
+ * загрузка вернёт игрока в уже законную схватку.
+ */
+export function isValidSavedBattle(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (value.status !== 'ongoing') return false;
+  if (typeof value.enemyId !== 'string' || value.enemyId.length === 0) return false;
+  if (!isRecord(value.player) || !isRecord(value.enemy)) return false;
+  for (const fighter of [value.player, value.enemy]) {
+    if (!isFiniteNumber(fighter.hp) || !isFiniteNumber(fighter.maxHp) || fighter.maxHp <= 0 || fighter.hp < 0) return false;
+    if (!isFiniteNumber(fighter.maxSpirit) || fighter.maxSpirit < 0 || !isFiniteNumber(fighter.spirit)) return false;
+    if (!isStringArray(fighter.abilities)) return false;
+  }
+  if (value.playerCombos !== undefined && !isStringArray(value.playerCombos)) return false;
+  if (!isFiniteNumber(value.turn) || value.turn < 1) return false;
+  if (!Array.isArray(value.log) || !Array.isArray(value.history)) return false;
+  if (!isRecord(value.rewards) || !isFiniteNumber(value.rewards.exp) || !isFiniteNumber(value.rewards.gold)) return false;
+  if (value.selectedZones !== undefined) {
+    if (!isRecord(value.selectedZones)) return false;
+    if (!isZoneList(value.selectedZones.attackZones, BALANCE.combat.attackZonesMax)) return false;
+    if (!isZoneList(value.selectedZones.defenseZones, BALANCE.combat.defenseZonesMax)) return false;
+  }
+  return true;
+}
+
+/** Структурная проверка активного похода: известное подземелье, seed, позиция, resolved. */
+export function isValidSavedDungeon(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (typeof value.dungeonId !== 'string' || value.dungeonId.length === 0) return false;
+  const legacy = DUNGEON_BY_ID[value.dungeonId];
+  const world = WORLD21_DUNGEON_BY_ID[value.dungeonId];
+  const rules = value.rules;
+  const def = rules === 'v3' ? legacy : rules === 'v4' ? world : legacy ?? world;
+  if (!def) return false;
+  if (!isFiniteNumber(value.seed)) return false;
+  if (typeof value.floor !== 'number' || !Number.isInteger(value.floor) || value.floor < 0 || value.floor >= def.floors) return false;
+  if (typeof value.roomIndex !== 'number' || !Number.isInteger(value.roomIndex) || value.roomIndex < 0 || value.roomIndex >= def.roomsPerFloor) return false;
+  if (!isStringArray(value.resolved)) return false;
+  return true;
+}
+
+/**
+ * Безопасные настройки: отсутствие/повреждение settings не должно ронять экран.
+ * Это единственное поле, которое восстанавливается молча; остальные обязательные
+ * данные (quests, locationId, бой/поход) проверяются до отрисовки.
+ */
+export function withSafeSettings(state: GameState): GameState {
+  const source = isRecord((state as unknown as Record<string, unknown>).settings)
+    ? ((state as unknown as Record<string, unknown>).settings as Record<string, unknown>)
+    : {};
+  const settings: GameState['settings'] = {
+    ...(source as Partial<GameState['settings']>),
+    sound: typeof source.sound === 'boolean' ? source.sound : true,
+  };
+  if (typeof source.battleTutorialDone === 'boolean') settings.battleTutorialDone = source.battleTutorialDone;
+  else delete settings.battleTutorialDone;
+  return { ...state, settings };
+}
+
+/**
+ * Сверяет сохранённый бой с фактическим набором героя на его уровне. Старый v3-бой
+ * без playerCombos не должен открывать все связки, а abilities не могут содержать
+ * приёмы вне getPlayerLoadout. Для v1/v2 поведение не меняем.
+ */
+export function reconcileBattleLoadout(state: GameState): GameState {
+  if (state.version < STAGE_A_SAVE_VERSION || !state.battle) return state;
+  const battle = state.battle;
+  const loadout = getPlayerLoadout(state.character.level);
+  const abilities = battle.player.abilities.filter((id) => loadout.abilities.includes(id));
+  const currentCombos = battle.playerCombos ?? loadout.combos;
+  const combos = currentCombos.filter((id) => loadout.combos.includes(id));
+  const sameAbilities = abilities.length === battle.player.abilities.length;
+  const sameCombos = battle.playerCombos !== undefined && combos.length === battle.playerCombos.length;
+  if (sameAbilities && sameCombos) return state;
+  return {
+    ...state,
+    battle: {
+      ...battle,
+      player: { ...battle.player, abilities },
+      playerCombos: combos,
+    },
+  };
 }
 
 /** Проверка минимально необходимой структуры сохранения. */
@@ -34,13 +144,33 @@ export const validateState = validateSave;
  * Проверка сохранения нового профиля #12 (v3). Старые v1/v2 сюда не подходят:
  * перенос старых героев не выполняется. Старый ключ читает прежняя версия.
  */
-export function validateStageASave(raw: unknown): raw is GameState {
+export function validateStageASaveBase(raw: unknown): raw is GameState {
   if (!validateSave(raw)) return false;
   if (raw.version !== STAGE_A_SAVE_VERSION) return false;
   const ch = raw.character;
   if (!(ch.faction === null || isStageAFaction(ch.faction))) return false;
   if (typeof ch.hasSworn !== 'boolean') return false;
+  // Без quests экран задания и обработчики падают; пустой массив не подставляем,
+  // чтобы не потерять прогресс молча — это повод для экрана восстановления.
+  if (!Array.isArray(raw.quests)) return false;
   return true;
+}
+
+export function validateStageASave(raw: unknown): raw is GameState {
+  if (!validateStageASaveBase(raw)) return false;
+  if (!LOCATION_BY_ID[raw.locationId]) return false;
+  if (raw.battle !== undefined && raw.battle !== null && !isValidSavedBattle(raw.battle)) return false;
+  if (raw.dungeon !== undefined && raw.dungeon !== null && !isValidSavedDungeon(raw.dungeon)) return false;
+  return true;
+}
+
+/**
+ * Нормализация v3 для загрузки: проверяет структуру и восстанавливает только
+ * безопасные настройки. Возвращает новый объект, исходные данные не мутирует.
+ */
+export function normalizeStageASave(raw: unknown): GameState | null {
+  if (!validateStageASave(raw)) return null;
+  return reconcileBattleLoadout(withSafeSettings(raw));
 }
 
 // ---------- Миграция v1 (прототип, старый сеттинг) → v2 ----------

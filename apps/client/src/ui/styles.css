@@ -4268,6 +4268,12 @@ h3 {
   padding: 0 16px 12px;
   background: rgba(8, 10, 14, 0.55);
 }
+.world-gate-hint p {
+  margin: 0;
+}
+.world-gate-hint p + p {
+  margin-top: 4px;
+}
 .world-section {
   background: var(--panel);
   border: 1px solid var(--border);
