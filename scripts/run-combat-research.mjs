@@ -20,17 +20,20 @@ const hooks = registerHooks({
     }
   },
 });
-const { modes, factions, enemies, tactics, simulate } = await import('./combat-research.ts');
+const { modes, factions, enemies, tactics, zoneTactics, simulate } = await import('./combat-research.ts');
 hooks.deregister();
+const zones = process.argv.includes('--zones');
+const output = zones ? '.tmp/attack-zones.csv' : '.tmp/combat-research.csv';
 
 if (!isMainThread) {
   const rows = [];
   // Встречи с защитным ИИ значительно длиннее. Делим каждого врага между потоками.
   let scenario = 0;
   for (const enemy of enemies) {
+    if (zones && enemy.boss) continue;
     for (const mode of modes) {
       for (const faction of factions) {
-        for (const tactic of tactics) {
+        for (const tactic of (zones ? zoneTactics : tactics)) {
           if (scenario++ % workerData.count === workerData.index) {
             rows.push({ order: scenario, result: simulate(mode, faction, enemy, tactic) });
           }
@@ -41,9 +44,9 @@ if (!isMainThread) {
   }
   parentPort.postMessage(rows);
 } else {
-  const count = 3;
+  const count = zones ? 6 : 3;
   const jobs = Array.from({ length: count }, (_, index) => new Promise((resolve, reject) => {
-    const worker = new Worker(new URL(import.meta.url), { workerData: { index, count } });
+    const worker = new Worker(new URL(import.meta.url), { workerData: { index, count }, argv: process.argv.slice(2) });
     let result;
     worker.once('message', rows => { result = rows; });
     worker.once('error', reject);
@@ -55,7 +58,7 @@ if (!isMainThread) {
   const rows = (await Promise.all(jobs)).flat().sort((a, b) => a.order - b.order).map(job => job.result);
   const csv = [Object.keys(rows[0]).join(','), ...rows.map(r => Object.values(r).join(','))].join('\n') + '\n';
   mkdirSync('.tmp', { recursive: true });
-  writeFileSync('.tmp/combat-research.csv', csv);
+  writeFileSync(output, csv);
   console.log('Сценариев:', rows.length, 'Боёв:', rows.reduce((sum, r) => sum + r.trials, 0));
-  console.log('Результаты записаны в .tmp/combat-research.csv');
+  console.log('Результаты записаны в', output);
 }
