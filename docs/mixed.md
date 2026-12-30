@@ -33,6 +33,6 @@
 
 ## Повторить расчёт
 
-Из корня на Node 24 запустить `node scripts/mixed-run.mjs`. Вывод — CSV, первая строка данных solo, вторая route. Для сверки выполнить `node scripts/mixed-run.mjs | diff -u docs/mixed.csv -`. Для быстрой проверки входного состояния и сумм исходов — `pnpm test packages/engine/tests/mixed.test.ts`.
+Из корня на Node 24 запустить `node scripts/mixed-run.mjs`. Вывод — CSV, первая строка данных solo, вторая route. Для сверки сохранить вывод в файл командой `node scripts/mixed-run.mjs > .tmp-mixed.csv` (в Windows PowerShell 5.1 использовать `cmd /c "node scripts/mixed-run.mjs > .tmp-mixed.csv"`, чтобы избежать UTF-16). Затем выполнить `git diff --no-index --ignore-space-at-eol docs/mixed.csv .tmp-mixed.csv` (временный файл можно удалить). Для быстрой проверки входного состояния и сумм исходов — `pnpm test packages/engine/tests/mixed.test.ts`.
 
 Расчёт использует seed 1–3000 для каждого режима, без переноса состояния между попытками. Поток боя задаёт roomSeed(seed, 12, true) в обоих режимах. Начальное значение для Владыки не зависит от длины предыдущих схваток. В CSV поля totalBossTurns, totalHpAtBoss и totalLevelAtBoss содержат суммы по встречам. Расчёт не запускает клиент и не меняет сохранения.

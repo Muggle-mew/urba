@@ -8,6 +8,7 @@ import {
 import { DUNGEON_BY_ID, FACTIONS, getItemDef, NPCS } from '../packages/shared/src/index.ts';
 import type { Faction, GameState } from '../packages/shared/src/types.ts';
 
+import { variantTurn } from './variants.ts';
 import { prepareC0 } from './neutral-c0.ts';
 
 export const factions = Object.keys(FACTIONS) as Faction[];
@@ -65,8 +66,17 @@ export function runRoute(start: GameState, seed: number, single: boolean, onVict
   return simulate(start, seed, true, false, false, true, single, onVictory);
 }
 
+type ChargeRun = { rule: 'base' | 'C2' | 'C3' | 'C5', paid: number, singles: number, missedHeal: number };
+
+export function chargeTrial(start: GameState, seed: number, heal: boolean, rule: ChargeRun['rule']) {
+  const stats = { rule, paid: 0, singles: 0, missedHeal: 0 };
+  const { out } = simulate(start, seed, true, heal, true, true, false, undefined, stats);
+  return { ...out, paid: stats.paid, singles: stats.singles, missedHeal: stats.missedHeal };
+}
+
 function simulate(start: GameState, seed: number, full: boolean, heal: boolean,
-  preFightStim: boolean, allowStim: boolean, single: boolean, onVictory?: (state: GameState) => GameState) {
+  preFightStim: boolean, allowStim: boolean, single: boolean, onVictory?: (state: GameState) => GameState,
+  charge?: ChargeRun) {
   let game = full ? enterDungeon(start, bunker.id, seed, 0) : start;
   const out = {
     reached: 0, phase2: 0, victory: 0, defeat: 0, draw: 0, bossDraw: 0,
@@ -102,6 +112,15 @@ function simulate(start: GameState, seed: number, full: boolean, heal: boolean,
         const p = battle.player;
         const use = heal && p.hp * 5 <= 2 * p.maxHp && p.spirit >= 5;
         if (use) out.heals++;
+        // Аптечка заменяет атаку целиком. За этот ход цену пары не берём.
+        if (charge && !use) {
+          if (heal && p.hp * 5 <= 2 * p.maxHp && p.spirit < 5) charge.missedHeal++;
+          const turn = variantTurn(battle, { attackZones: [1, 2], defenseZones: [2, 3] }, charge.rule, rng);
+          charge.paid += turn.paid;
+          charge.singles += Number(turn.fallback);
+          battle = turn.next;
+          continue;
+        }
         battle = resolveTurn(battle, {
           attackZones: single ? [2] : [1, 2], defenseZones: [2, 3], abilityId: use ? 'ab_medkit' : undefined,
         }, rng);
