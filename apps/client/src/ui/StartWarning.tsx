@@ -33,10 +33,10 @@ export function StartWarning({ declined, onConfirm, onDecline }: Props) {
             <ul className="stage-a-gate-list">
               <li>Новый герой начинает как нейтрал — без фракции и её бонусов.</li>
               <li>Фракция выбирается после 10-го уровня, присяга — с 11-го.</li>
-              <li>Прежний профиль остаётся под старым сохранением: к нему можно вернуться на прежней версии игры.</li>
+              <li>Прежний профиль остаётся в старом сохранении: к нему можно вернуться на прежней версии игры.</li>
             </ul>
             <div className="stage-a-gate-actions">
-              <button type="button" className="btn btn-primary btn-big" onClick={onConfirm}>
+              <button type="button" className="btn btn-primary btn-big" onClick={onConfirm} autoFocus>
                 Начать новую версию
               </button>
               <button type="button" className="btn btn-ghost" onClick={onDecline}>
@@ -56,7 +56,7 @@ export function StartWarning({ declined, onConfirm, onDecline }: Props) {
               Чтобы играть в новую версию, начните новый старт. Старый герой при этом не переносится.
             </p>
             <div className="stage-a-gate-actions">
-              <button type="button" className="btn btn-primary btn-big" onClick={onConfirm}>
+              <button type="button" className="btn btn-primary btn-big" onClick={onConfirm} autoFocus>
                 Начать новую версию
               </button>
             </div>

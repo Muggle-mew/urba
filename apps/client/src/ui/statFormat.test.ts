@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getItemDef } from '@urba/shared';
-import { createInitialState, recalcDerived } from '@urba/engine';
+import { createInitialState, createStageAInitialState, recalcDerived } from '@urba/engine';
 import {
   buildComparisonRows,
   buildStatPointPreview,
@@ -244,5 +244,57 @@ describe('statFormat: сравнение предметов (URBA-12, URBA-17)',
     expect(itemEffectLines(getItemDef('p_antirad')!)).toEqual(['+15 ед. заряда']);
     expect(itemEffectLines(getItemDef('p_field_medkit')!)).toEqual(['Восстанавливает 70 здоровья']);
     expect(itemEffectLines(getItemDef('q_serum')!)).toEqual([]);
+  });
+});
+
+describe('statFormat: новые фракции и нейтрал (#12)', () => {
+  type NewFaction = 'ustav' | 'pepel' | 'anarhiya' | 'kontur' | 'oskolki';
+  function stageA(faction: NewFaction | null) {
+    const state = createStageAInitialState('Проверка', 0, NOW);
+    const withFaction = { ...state, character: { ...state.character, faction, hasSworn: faction !== null } };
+    return { state: withFaction, derived: recalcDerived(withFaction.character, withFaction.equipment) };
+  }
+
+  it('у нейтрала нет фракционных строк и бонуса', () => {
+    const { derived } = stageA(null);
+    expect(factionBonusLines(null, derived)).toEqual([]);
+    expect(factionBonusLines(undefined, derived)).toEqual([]);
+    expect(derived.maxHp).toBe(76);
+    expect(derived.maxSpirit).toBe(30);
+  });
+
+  it('Устав: +1 сила и +10 здоровья — одна строка с итогом', () => {
+    const { derived } = stageA('ustav');
+    expect(derived.maxHp).toBe(90);
+    expect(factionBonusLines('ustav', derived)).toEqual(['Бонус фракции: +1 сила, +10 здоровья']);
+  });
+
+  it('Пепел: крит 7.0% → 22.0% (+15 п.п.) и +1 ловкость', () => {
+    const { derived } = stageA('pepel');
+    expect(formatChance(derived.critChance)).toBe('22.0%');
+    expect(factionBonusLines('pepel', derived)).toEqual([
+      'Крит 7.0% → 22.0% (+15 п.п.)',
+      'Бонус фракции: +1 ловкость',
+    ]);
+  });
+
+  it('Анархия: +1 сила и +1 ловкость', () => {
+    const { derived } = stageA('anarhiya');
+    expect(factionBonusLines('anarhiya', derived)).toEqual(['Бонус фракции: +1 сила, +1 ловкость']);
+  });
+
+  it('Контур: +1 интеллект и +2 к запасу заряда', () => {
+    const { derived } = stageA('kontur');
+    expect(derived.maxSpirit).toBe(34);
+    expect(factionBonusLines('kontur', derived)).toEqual(['Бонус фракции: +1 интеллект, +2 к запасу заряда']);
+  });
+
+  it('Осколки: ×1.1 урона и +1 интеллект', () => {
+    const { derived } = stageA('oskolki');
+    expect(derived.damageMultiplier).toBe(1.1);
+    expect(factionBonusLines('oskolki', derived)).toEqual([
+      'Базовый урон 5–10 · бонус Осколков +10%',
+      'Бонус фракции: +1 интеллект',
+    ]);
   });
 });

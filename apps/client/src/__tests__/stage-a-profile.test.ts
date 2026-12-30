@@ -150,6 +150,16 @@ describe('#12 · ошибки записи и повреждения', () => {
     expect(storage.getItem(SAVE_KEY)).toBe(OLD_RAW);
   });
 
+  it('повреждённый или чужой старый ключ не считается прежним героем', () => {
+    const corrupt = new MemoryStorage({ [SAVE_KEY]: '{не json' });
+    expect(hasLegacySave(() => corrupt as unknown as Storage)).toBe(false);
+    const v3InOldKey = new MemoryStorage({
+      [SAVE_KEY]: JSON.stringify(createStageAInitialState('Чужой формат', 0, 1)),
+    });
+    expect(hasLegacySave(() => v3InOldKey as unknown as Storage)).toBe(false);
+    expect(hasLegacySave(() => new MemoryStorage() as unknown as Storage)).toBe(false);
+  });
+
   it('без хранилища загрузка возвращает null, а сохранение сообщает об ошибке', async () => {
     const repo = new StageAGameRepository(STAGE_A_SAVE_KEY, () => null);
     expect(await repo.load()).toBeNull();

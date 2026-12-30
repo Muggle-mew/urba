@@ -386,32 +386,32 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
             ))}
           </div>
 
-          <div className="section-title small">Изученные приёмы</div>
-          <div className="ability-mini-list">
-            {equippedAbilities.length === 0 ? (
-              <div className="hint-text small">Навыки пока недоступны — только обычная атака.</div>
-            ) : (
-              equippedAbilities.map((a) => (
-                <div key={a.id} className="ability-mini">
-                  <span>{a.name}</span>
-                  <span className="muted">({a.spiritCost} ед. заряда)</span>
-                </div>
-              ))
-            )}
-          </div>
-          <div className="section-title small">Связки</div>
-          <div className="ability-mini-list">
-            {comboList.length === 0 ? (
-              <div className="hint-text small">Связки пока недоступны.</div>
-            ) : (
-              comboList.map((c) => (
-                <div key={c.id} className="ability-mini">
-                  <span>{c.name}</span>
-                  <span className="muted">({c.spiritCost} ед. заряда)</span>
-                </div>
-              ))
-            )}
-          </div>
+          {equippedAbilities.length > 0 && (
+            <>
+              <div className="section-title small">Изученные приёмы</div>
+              <div className="ability-mini-list">
+                {equippedAbilities.map((a) => (
+                  <div key={a.id} className="ability-mini">
+                    <span>{a.name}</span>
+                    <span className="muted">({a.spiritCost} ед. заряда)</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+          {comboList.length > 0 && (
+            <>
+              <div className="section-title small">Связки</div>
+              <div className="ability-mini-list">
+                {comboList.map((c) => (
+                  <div key={c.id} className="ability-mini">
+                    <span>{c.name}</span>
+                    <span className="muted">({c.spiritCost} ед. заряда)</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
         </section>
 
         <section className="inv-col equip-col">

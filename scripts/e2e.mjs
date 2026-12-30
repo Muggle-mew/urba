@@ -32,6 +32,7 @@ let exitCode = 0;
 
 try {
   browser = await chromium.launch({ executablePath: EXE, headless: true });
+  log('Chromium: ' + browser.version());
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ru-RU' });
   const page = await context.newPage();
   page.on('console', (msg) => {
@@ -232,9 +233,8 @@ try {
         const noAbilityUi =
           (await page.locator('.combo-card').count()) === 0 &&
           (await page.getByRole('button', { name: 'Приёмы', exact: true }).count()) === 0;
-        const battleHint = (await page.locator('.battle-panel').innerText()).includes(
-          'Навыки и связки пока недоступны',
-        );
+        // #12: блока «Приёмы» нет вовсе (до появления способностей он скрыт).
+        const battleHint = (await page.locator('.battle-abilities').count()) === 0;
         // Обычная атака: выбранные зоны сохраняются после хода, активного приёма нет.
         await page.locator('.zone-btn.attack').filter({ hasText: 'Голова' }).click();
         const submit = page.locator('.battle-panel button.btn-primary.btn-big');
@@ -383,12 +383,11 @@ try {
     invText.includes('от экипировки') &&
     /Свободных очков: \d+/.test(invText) &&
     !invText.includes('Бонус фракции') &&
-    invText.includes('Навыки пока недоступны') &&
-    invText.includes('Связки пока недоступны') &&
-    !invText.includes('Аптечка —');
+    !invText.includes('Изученные приёмы') &&
+    !invText.includes('Связки');
   check(
     'C3',
-    'Инвентарь: очко характеристики и экипировка; видны свободные очки, «+N от экипировки»; у нейтрала нет бонуса фракции, навыков и связок',
+    'Инвентарь: очко характеристики и экипировка; видны свободные очки, «+N от экипировки»; у нейтрала нет бонуса фракции, разделов приёмов и связок',
     strAfter === strBefore + 1 && equippedTitle !== '' && invFeaturesOk,
     `Сила ${strBefore}→${strAfter}, экипировано: ${equippedTitle || '—'}, статы/очки/фракция: ${invFeaturesOk}`,
   );
@@ -1089,12 +1088,21 @@ try {
   let oathText = (await page.locator('.oath-panel').innerText()).replace(/\s+/g, ' ');
   const previewRows = await page.locator('.oath-change').allInnerTexts();
   const freeEntry = oathText.includes('Присяга фракции «Устав»') && oathText.includes('бесплатно — первый вход');
-  const previewOk = previewRows.some((t) => t.includes('Сила')) && previewRows.some((t) => t.includes('Здоровье'));
+  const previewOk =
+    previewRows.some((t) => t.includes('Сила')) &&
+    previewRows.some((t) => t.includes('Макс. здоровье'));
   await shot('24-oath-preview');
   await page.getByRole('button', { name: /Присягнуть фракции «Устав»/ }).click();
   await page.waitForSelector('.oath-confirm', { timeout: 3000 });
+  await page.waitForTimeout(200);
+  const confirmBtn = page.getByRole('button', { name: 'Подтвердить присягу' });
+  const confirmBox = await confirmBtn.boundingBox();
+  const confirmVisible =
+    Boolean(confirmBox) && confirmBox.y >= 0 && confirmBox.y + confirmBox.height <= 900 + 1;
+  const confirmFocused = await confirmBtn.evaluate((el) => document.activeElement === el);
+  await measureFit('Присяга: подтверждение');
   await shot('25-oath-confirm');
-  await page.getByRole('button', { name: 'Подтвердить присягу' }).click();
+  await confirmBtn.click();
   await page.waitForTimeout(500);
   let oathSave = await readSave();
   const entryOk =
@@ -1150,8 +1158,10 @@ try {
       reentryOffer &&
       reentryOk &&
       persistFaction &&
-      poorOk,
-    `10 ур.: ${lvl10Blocked}; вход: ${entryOk}; выход: ${exitOk}; повторный вход: ${reentryOk}; 499: ${poorOk}`,
+      poorOk &&
+      confirmVisible &&
+      confirmFocused,
+    `10 ур.: ${lvl10Blocked}; вход: ${entryOk}; выход: ${exitOk}; повторный вход: ${reentryOk}; 499: ${poorOk}; подтверждение видно: ${confirmVisible}, фокус: ${confirmFocused}`,
   );
 
   // ---------- 21. Смена фракции через двух представителей (#12, PR5) ----------
@@ -1294,6 +1304,59 @@ try {
       stillOldInNewKey,
     `отмена: новый ключ ${afterDecline.newKey === null ? 'не создан' : 'создан'}; v3: ${newProfile?.version}, герой «${newProfile?.character?.name}»; импорт v2: ${!importCreate ? 'загружен' : 'отклонён'}`,
   );
+  // ---------- 23. Ошибка записи при присяге: не выдаём успех за сохранённый ----------
+  let writeFailBase = await readSave();
+  await setSaveAndReload({
+    ...writeFailBase,
+    locationId: 'loc_shelter12',
+    travel: null,
+    battle: null,
+    battleSource: 'location',
+    dungeon: null,
+    gold: 1000,
+    character: { ...writeFailBase.character, level: 11, exp: 0, hp: 196, spirit: 30, faction: null, hasSworn: false },
+  });
+  await openNpc('npc_rep_ustav');
+  await page.evaluate(() => {
+    const proto = Storage.prototype;
+    const original = proto.setItem;
+    window.__urbaOriginalSetItem = original;
+    proto.setItem = function (key, value) {
+      if (key === 'urba-save-v3') throw new Error('QuotaExceededError');
+      return original.call(this, key, value);
+    };
+  });
+  await page.getByRole('button', { name: /Присягнуть фракции «Устав»/ }).click();
+  await page.waitForSelector('.oath-confirm', { timeout: 3000 });
+  await page.getByRole('button', { name: 'Подтвердить присягу' }).click();
+  await page.waitForTimeout(500);
+  const toastText = (await page.locator('.app-error-toast').innerText().catch(() => '')).replace(/\s+/g, ' ');
+  const flashText = (await page.locator('.npc-shell .banner').first().innerText().catch(() => ''))
+    .replace(/\s+/g, ' ');
+  const storageAfterFail = await readSave();
+  const failUiOk =
+    toastText.includes('Не удалось сохранить') &&
+    flashText.includes('Изменение не сохранено') &&
+    !flashText.includes('Присяга принесена');
+  const failStorageOk = storageAfterFail?.character?.faction === null && storageAfterFail?.gold === 1000;
+  await shot('28-oath-save-error');
+  await page.evaluate(() => {
+    if (window.__urbaOriginalSetItem) {
+      Storage.prototype.setItem = window.__urbaOriginalSetItem;
+      delete window.__urbaOriginalSetItem;
+    }
+  });
+  await page.reload({ waitUntil: 'networkidle', timeout: 30000 });
+  await page.waitForSelector('.location-scene-cell', { timeout: 8000 });
+  const afterFailReload = await readSave();
+  const failReloadOk = afterFailReload?.character?.faction === null && afterFailReload?.gold === 1000;
+  check(
+    'C23',
+    'Ошибка записи при присяге: показано уведомление, успех не объявлен, в хранилище остался прежний герой; после reload — нейтрал',
+    failUiOk && failStorageOk && failReloadOk,
+    `тост: «${toastText.slice(0, 60)}»; флеш: «${flashText.slice(0, 55)}»; в хранилище: ${storageAfterFail?.character?.faction}/${storageAfterFail?.gold}`,
+  );
+
   // ---------- 11. Консоль ----------
   check('C11', 'Консоль браузера без ошибок', consoleErrors.length === 0, `ошибок: ${consoleErrors.length}`);
 
@@ -1328,7 +1391,7 @@ log(`console errors: ${consoleErrors.length}`);
 if (consoleErrors.length) for (const e of consoleErrors) log('  [console] ' + e);
 const failed = checks.filter((c) => !c.ok).length;
 log(`Итого: ${checks.length - failed} / ${checks.length} PASS`);
-if (failed > 0 || consoleErrors.length > 0 || checks.length < 22) exitCode = 1;
+if (failed > 0 || consoleErrors.length > 0 || checks.length < 23) exitCode = 1;
 log(`EXIT: ${exitCode}`);
 
 writeFileSync(join(SHOTS, 'run-log.txt'), lines.join('\n'), 'utf8');

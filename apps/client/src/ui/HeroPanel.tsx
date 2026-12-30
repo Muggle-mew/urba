@@ -119,7 +119,7 @@ export function HeroPanel({ game, onOpenInventory, onOpenLore }: Props) {
   const hpPercent = Math.max(0, Math.min(100, (game.character.hp / derived.maxHp) * 100));
   const spiritPercent = Math.max(0, Math.min(100, (game.character.spirit / derived.maxSpirit) * 100));
   const factionLines = factionBonusLines(game.character.faction, derived);
-  // Бонусы, которые иначе «теряются» в краткой сводке: множитель урона Пепла и база крита Ржавых.
+  // Бонусы, которые иначе «теряются» в краткой сводке: множитель урона Осколков и база крита Пепла (#12).
   const damageBonusLine = factionLines.find((line) => line.startsWith('Базовый урон'));
   const critBonusLine = factionLines.find((line) => line.startsWith('Крит '));
   const baseCrit = Math.max(0, Math.min(BALANCE.combat.maxChance, derived.critChance - faction.critBonus));

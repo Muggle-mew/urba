@@ -2,15 +2,20 @@
 // Старый ключ urba-save не читается и не изменяется: он остаётся для отката на прежнюю версию.
 import { SAVE_KEY, STAGE_A_SAVE_KEY, STAGE_A_SAVE_VERSION } from '@urba/shared';
 import type { GameRepository, GameState } from '@urba/shared';
-import { validateStageASave } from '@urba/engine';
+import { migrate, validateStageASave } from '@urba/engine';
 import { browserStorage } from './localGameRepository';
 
-/** Есть ли сохранение прежней версии (v2) — повод показать предупреждение о новом старте. */
+/**
+ * Есть ли читаемое сохранение прежней версии (v1/v2) — повод показать предупреждение.
+ * Повреждённая строка или чужой формат в старом ключе не считаются «прежним героем».
+ */
 export function hasLegacySave(getStorage: () => Storage | null = browserStorage): boolean {
   const st = getStorage();
   if (!st) return false;
   try {
-    return Boolean(st.getItem(SAVE_KEY));
+    const text = st.getItem(SAVE_KEY);
+    if (!text) return false;
+    return migrate(JSON.parse(text)) !== null;
   } catch {
     return false;
   }

@@ -368,14 +368,9 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
               </div>
             </div>
 
+            {hasSpecial && (
             <div className="battle-abilities">
               <div className="section-title mt">Приёмы</div>
-              {!hasSpecial && (
-                <p className="hint-text small battle-no-abilities">
-                  Навыки и связки пока недоступны — только обычная атака. Прогрессия способностей после 10-го уровня
-                  ещё не определена.
-                </p>
-              )}
               <div className="combo-list">
                 {playerAbilities.map((a) => {
                   const active = abilityId === a.id;
@@ -413,6 +408,7 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
                 })}
               </div>
             </div>
+            )}
 
             {errorMsg && <div className="banner banner-error small">{errorMsg}</div>}
           </div>

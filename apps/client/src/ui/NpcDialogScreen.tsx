@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   FACTION_REPS,
   LOCATION_BY_ID,
@@ -41,7 +41,8 @@ import './stats.css';
 interface Props {
   game: GameState;
   npc: NpcDef;
-  onChange: (state: GameState) => void;
+  /** Возвращает false, если сохранить состояние не удалось (тогда успех не показываем). */
+  onChange: (state: GameState) => void | Promise<boolean>;
   onBack: () => void;
 }
 
@@ -86,8 +87,8 @@ function oathChanges(game: GameState, nextFaction: FactionId | null): OathChange
   add(statName('strength'), statsBefore.strength, statsAfter.strength, formatNumber);
   add(statName('dexterity'), statsBefore.dexterity, statsAfter.dexterity, formatNumber);
   add(statName('intelligence'), statsBefore.intelligence, statsAfter.intelligence, formatNumber);
-  add('Здоровье', before.maxHp, after.maxHp, formatNumber);
-  add('Заряд', before.maxSpirit, after.maxSpirit, formatNumber);
+  add('Макс. здоровье', before.maxHp, after.maxHp, formatNumber);
+  add('Макс. заряд', before.maxSpirit, after.maxSpirit, formatNumber);
   const damageBefore = formatDamageRange(before.minDamage, before.maxDamage);
   const damageAfter = formatDamageRange(after.minDamage, after.maxDamage);
   if (damageBefore !== damageAfter) rows.push({ label: 'Урон', before: damageBefore, after: damageAfter });
@@ -112,7 +113,16 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
   const [confirmAction, setConfirmAction] = useState<OathAction | null>(null);
   const [busy, setBusy] = useState(false);
   const applyingRef = useRef(false);
+  const confirmBtnRef = useRef<HTMLButtonElement | null>(null);
+  const actionBtnRef = useRef<HTMLButtonElement | null>(null);
   const sound = game.settings.sound;
+
+  // При открытии подтверждения прокручиваем его в вид и переводим туда фокус.
+  useEffect(() => {
+    if (!confirmAction || !confirmBtnRef.current) return;
+    confirmBtnRef.current.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    confirmBtnRef.current.focus({ preventScroll: true });
+  }, [confirmAction]);
 
   const handleBuy = (itemId: string) => {
     const res = buyItem(game, itemId);
@@ -218,14 +228,17 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
     ? `${NPC_BY_ID[ownRep.npcId]?.name ?? ownRep.npcId} в «${LOCATION_BY_ID[ownRep.locationId]?.name ?? ownRep.locationId}»`
     : '';
 
-  const handleOathConfirm = () => {
+  const handleOathConfirm = async () => {
     if (!rep || !intendedAction || applyingRef.current) return;
     applyingRef.current = true;
     setBusy(true);
-    const res = applyOath(game, npc.id, { action: intendedAction, factionId: rep.factionId });
+    const action = intendedAction;
+    const res = applyOath(game, npc.id, { action, factionId: rep.factionId });
     if (res.ok) {
-      onChange(res.state);
-      if (intendedAction === 'enter') {
+      const saved = await onChange(res.state);
+      if (saved === false) {
+        setFlash('Изменение не сохранено в браузере. Перезагрузите страницу и попробуйте снова.');
+      } else if (action === 'enter') {
         playSound('levelup', sound);
         setFlash(`Присяга принесена: фракция «${repFaction?.title ?? rep.factionId}». Бонусы уже действуют.`);
       } else {
@@ -238,6 +251,12 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
     setConfirmAction(null);
     setBusy(false);
     applyingRef.current = false;
+    requestAnimationFrame(() => actionBtnRef.current?.focus({ preventScroll: true }));
+  };
+
+  const cancelOathConfirm = () => {
+    setConfirmAction(null);
+    requestAnimationFrame(() => actionBtnRef.current?.focus({ preventScroll: true }));
   };
 
   return (
@@ -439,7 +458,7 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
             ) : !oathLevelOk ? (
               <div className="oath-blocked">
                 <p>
-                  Присяга откроется на {OATH_RULES.minLevel}-м уровне. Сейчас у героя {game.character.level}-й — до
+                  Присяга откроется на {OATH_RULES.minLevel}-м уровне. Сейчас у героя {game.character.level}-й уровень — до
                   этого он остаётся нейтралом.
                 </p>
               </div>
@@ -502,6 +521,7 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
                     </p>
                     <div className="oath-actions">
                       <button
+                        ref={confirmBtnRef}
                         type="button"
                         className="btn btn-primary"
                         disabled={busy}
@@ -513,7 +533,7 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
                         type="button"
                         className="btn btn-ghost"
                         disabled={busy}
-                        onClick={() => setConfirmAction(null)}
+                        onClick={cancelOathConfirm}
                       >
                         Отмена
                       </button>
@@ -522,6 +542,7 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
                 ) : (
                   <div className="oath-actions">
                     <button
+                      ref={actionBtnRef}
                       type="button"
                       className="btn btn-primary"
                       disabled={!affordable || !quote?.ok}
@@ -573,7 +594,7 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
                   )
                 ) : (
                   <p className="hint-text small">
-                    Герой уже в «{currentDef.title}». Сменить сторону можно через представителей: выход и повторный
+                    Герой уже во фракции «{currentDef.title}». Сменить сторону можно через представителей: выход и повторный
                     вход стоят по {OATH_RULES.exitCost} крышек.
                   </p>
                 )}

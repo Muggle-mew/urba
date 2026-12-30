@@ -37,6 +37,14 @@ interface Props {
   onReset: () => void;
 }
 
+/** Эмодзи-заглушки для NPC без спрайта (у представителей фракций пока нет своих изображений). */
+const NPC_EMOJI: Record<string, string> = {
+  trader: '🧔',
+  quest: '👴',
+  healer: '🌿',
+  representative: '🤝',
+};
+
 /**
  * Экран локации. Десктоп (≥900px): всё в одно окно — шапка со статусом, слева 60% ширины:
  * сцена локации высотой 60vh и чат под ней; справа 40%: панель персонажа (60vh) и задания.
@@ -105,6 +113,7 @@ export function LocationScreen({
     .map((npc, i) => ({
       id: `npc:${npc.id}`,
       src: npc.icon,
+      emoji: npc.icon ? undefined : NPC_EMOJI[npc.role] ?? '👤',
       label: npc.name,
       x: 17 + i * 16,
       y: 40,

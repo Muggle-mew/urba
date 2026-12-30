@@ -133,12 +133,17 @@ export default function App() {
     };
   }, []);
 
-  const commit = useCallback((next: GameState) => {
+  const commit = useCallback(async (next: GameState): Promise<boolean> => {
     const stamped = { ...next, savedAt: Date.now() };
     setGame(stamped);
-    void repository.save(stamped).catch((e) => {
+    try {
+      await repository.save(stamped);
+      setError(null);
+      return true;
+    } catch (e) {
       setError(e instanceof Error ? e.message : 'Не удалось сохранить игру.');
-    });
+      return false;
+    }
   }, []);
 
   // Тикер: раз в секунду завершает переход, начисляет восстановление HP и сохраняет состояние.
@@ -443,6 +448,15 @@ export default function App() {
     setScreen('lore');
   };
 
+  const handleCloseLore = () => {
+    setScreen(loreReturn);
+    // Возвращаем фокус на кнопку, с которой открыли «Лор».
+    requestAnimationFrame(() => {
+      const selector = loreReturn === 'map' ? '.map-lore-btn' : '.hero-lore-btn';
+      document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+    });
+  };
+
   const handleCityGoToLocation = (locationId: string) => {
     if (!game) return;
     if (locationId === game.locationId) {
@@ -458,6 +472,7 @@ export default function App() {
   };
 
   const handleReset = () => {
+    const hasOld = hasLegacySave();
     void repository.reset();
     setGame(null);
     setBattle(null);
@@ -466,7 +481,8 @@ export default function App() {
     setBanner(null);
     setError(null);
     setCityId(null);
-    setLegacyNotice('none');
+    // Если старый профиль на месте, перед новым стартом снова показываем предупреждение.
+    setLegacyNotice(hasOld ? 'warning' : 'none');
   };
 
   if (!ready) {
@@ -477,6 +493,22 @@ export default function App() {
       </div>
     );
   }
+
+  // На экранах без собственного баннера ошибки (бой, инвентарь, NPC, «Лор»)
+  // показываем фиксированное уведомление о несохранённом прогрессе.
+  const errorToast = error ? (
+    <div className="banner banner-error app-error-toast" role="alert">
+      <span>{error}</span>
+      <button
+        type="button"
+        className="banner-close"
+        aria-label="Закрыть уведомление"
+        onClick={() => setError(null)}
+      >
+        ×
+      </button>
+    </div>
+  ) : null;
 
   if (legacyNotice !== 'none') {
     return (
@@ -504,30 +536,41 @@ export default function App() {
 
   if (screen === 'battle' && battle) {
     return (
-      <BattleScreen
-        battle={battle}
-        game={game}
-        summary={battleSummary}
-        onTurn={handleTurn}
-        onClose={handleLeaveBattle}
-        onUseItem={handleUseItem}
-      />
+      <>
+        {errorToast}
+        <BattleScreen
+          battle={battle}
+          game={game}
+          summary={battleSummary}
+          onTurn={handleTurn}
+          onClose={handleLeaveBattle}
+          onUseItem={handleUseItem}
+        />
+      </>
     );
   }
 
   if (screen === 'inventory') {
     return (
-      <InventoryScreen
-        game={game}
-        onChange={commit}
-        onBack={() => setScreen('location')}
-      />
+      <>
+        {errorToast}
+        <InventoryScreen
+          game={game}
+          onChange={commit}
+          onBack={() => setScreen('location')}
+        />
+      </>
     );
   }
 
   if (screen === 'lore') {
     // Возврат — в исходное представление: на карту или на локацию (панель героя).
-    return <LoreScreen onClose={() => setScreen(loreReturn)} />;
+    return (
+      <>
+        {errorToast}
+        <LoreScreen onClose={handleCloseLore} />
+      </>
+    );
   }
 
   if (screen === 'dungeon' && game.dungeon) {
@@ -596,15 +639,18 @@ export default function App() {
 
   if (screen === 'npc' && activeNpcId && NPC_BY_ID[activeNpcId]) {
     return (
-      <NpcDialogScreen
-        game={game}
-        npc={NPC_BY_ID[activeNpcId]}
-        onChange={commit}
-        onBack={() => {
-          setActiveNpcId(null);
-          setScreen('location');
-        }}
-      />
+      <>
+        {errorToast}
+        <NpcDialogScreen
+          game={game}
+          npc={NPC_BY_ID[activeNpcId]}
+          onChange={commit}
+          onBack={() => {
+            setActiveNpcId(null);
+            setScreen('location');
+          }}
+        />
+      </>
     );
   }
 

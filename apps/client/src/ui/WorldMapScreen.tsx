@@ -108,7 +108,7 @@ export function WorldMapScreen({
         </div>
         <div className="top-bar-right">
           <span className="gold-badge">🪙 {game.gold}</span>
-          <button type="button" className="btn btn-ghost btn-small" onClick={onOpenLore}>
+          <button type="button" className="btn btn-ghost btn-small map-lore-btn" onClick={onOpenLore}>
             Лор
           </button>
           <button type="button" className="btn btn-ghost btn-small" onClick={onOpenInventory}>

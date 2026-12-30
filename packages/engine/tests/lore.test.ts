@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
-import { LORE, LORE_TAB_IDS } from '@urba/shared';
+import { FACTION_IDS, FACTION_RELATIONS, LORE, LORE_TAB_IDS } from '@urba/shared';
 import type { LoreTabId } from '@urba/shared';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -125,4 +125,27 @@ it('во вкладке «Сюжет» — завязка и присяга по
   }
   expect(content).not.toContain('Глубинный разлом');
   expect(content).not.toContain('Финал');
+});
+
+it('матрица отношений в данных симметрична и совпадает с таблицей лора', () => {
+  const names: Record<string, string> = {
+    ustav: 'Устав', pepel: 'Пепел', anarhiya: 'Анархия', kontur: 'Контур', oskolki: 'Осколки',
+  };
+  for (const a of FACTION_IDS) {
+    for (const b of FACTION_IDS) {
+      expect(FACTION_RELATIONS[a][b], `${a}→${b}`).toBe(
+        a === b ? '—' : FACTION_RELATIONS[b][a],
+      );
+    }
+  }
+  const matrixRows = LORE.factions.content
+    .split('\n')
+    .filter((line) => line.startsWith('| **') && line.split('|').length === 8);
+  expect(matrixRows).toHaveLength(FACTION_IDS.length);
+  for (const a of FACTION_IDS) {
+    const row = matrixRows.find((line) => line.startsWith(`| **${names[a]}** |`));
+    expect(row, `строка матрицы для ${a}`).toBeDefined();
+    const cells = (row ?? '').split('|').slice(2, 7).map((cell) => cell.trim());
+    expect(cells).toEqual(FACTION_IDS.map((b) => FACTION_RELATIONS[a][b]));
+  }
 });
