@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "savedAt": 1700000005000,
+  "character": {
+    "name": "Дозор",
+    "faction": "dark",
+    "avatarIndex": 1,
+    "level": 3,
+    "exp": 35,
+    "stats": { "strength": 8, "dexterity": 6, "intuition": 6, "intelligence": 5 },
+    "freePoints": 3,
+    "hp": 47,
+    "spirit": 12,
+    "hpUpdatedAt": 1700000000000
+  },
+  "locationId": "loc_haven",
+  "travel": {
+    "fromId": "loc_haven",
+    "toId": "loc_ruins",
+    "startedAt": 1700000000000,
+    "endsAt": 1700000010000
+  },
+  "gold": 116,
+  "equipment": {
+    "weapon": {
+      "id": "w_rusty_sword", "uid": "old-1", "name": "Ржавый меч",
+      "kind": "weapon", "slot": "weapon", "damageMin": 2, "damageMax": 4,
+      "bonuses": { "strength": 1 }, "durability": 65, "maxDurability": 80,
+      "quality": 1, "price": 10, "sellPrice": 4
+    }
+  },
+  "inventory": [
+    {
+      "id": "p_small_heal", "uid": "old-2", "name": "Малое зелье",
+      "kind": "consumable", "use": { "hp": 30 }, "durability": 1,
+      "maxDurability": 1, "quality": 1, "price": 12, "sellPrice": 5
+    }
+  ],
+  "quests": [{ "id": "qst_brigands", "status": "rewarded", "progress": 3 }],
+  "dungeon": null,
+  "settings": { "sound": false }
+}

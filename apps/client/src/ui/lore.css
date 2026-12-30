@@ -1,0 +1,551 @@
+/* =====================================================================
+   Экран «Лор» (#12, PR7).
+   Мобильный-first; граница раскладки — 900px, как в styles.css.
+   Переменные (--bg, --panel, --border, --text, --accent и т. д.) приходят из styles.css.
+   ===================================================================== */
+
+.lore-screen {
+  min-height: 100vh;
+  color: var(--text, #e8e3d5);
+  background:
+    radial-gradient(circle at 14% 0%, rgba(240, 210, 122, 0.08), transparent 40%),
+    radial-gradient(circle at 88% 6%, rgba(90, 70, 160, 0.16), transparent 46%),
+    var(--bg, #0b0d12);
+}
+
+/* ---------- Шапка ---------- */
+
+.lore-topbar {
+  gap: 12px;
+}
+
+.lore-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Подсказка по клавиатуре — только на десктопе (на телефоне клавиатуры нет). */
+.lore-keyhint {
+  display: none;
+  color: var(--text-dim, #9aa0ad);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.lore-back {
+  min-height: 44px;
+  padding: 9px 16px;
+  gap: 8px;
+  color: #f2e7cb;
+  white-space: nowrap;
+}
+
+.lore-back:hover {
+  color: var(--accent, #f0d27a);
+}
+
+/* ---------- Заголовок страницы ---------- */
+
+.lore-main {
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 14px 14px 40px;
+}
+
+.lore-head {
+  margin: 2px 2px 14px;
+  min-width: 0;
+}
+
+.lore-kicker {
+  margin-bottom: 4px;
+  color: var(--accent, #f0d27a);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.lore-title {
+  margin: 0;
+  color: #fbecc9;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(30px, 7vw, 40px);
+  line-height: 1.08;
+  letter-spacing: 0.01em;
+  text-shadow: 0 0 26px rgba(240, 210, 122, 0.22);
+}
+
+.lore-lead {
+  max-width: 60ch;
+  margin: 7px 0 0;
+  color: var(--text-dim, #9aa0ad);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+/* ---------- Раскладка: телефон ---------- */
+
+.lore-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Горизонтальный ряд вкладок с собственной прокруткой. */
+.lore-tabs {
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 4px 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(240, 210, 122, 0.32) transparent;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x proximity;
+}
+
+.lore-tab {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px 13px;
+  border: 1px solid var(--border-soft, #262d3d);
+  border-radius: 10px;
+  background: rgba(23, 27, 38, 0.82);
+  color: var(--text-dim, #9aa0ad);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  scroll-snap-align: start;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.lore-tab:hover {
+  color: var(--text, #e8e3d5);
+  border-color: rgba(240, 210, 122, 0.45);
+  background: rgba(30, 35, 49, 0.95);
+}
+
+.lore-tab.is-active {
+  color: #fbecc9;
+  border-color: rgba(240, 210, 122, 0.72);
+  background: linear-gradient(180deg, rgba(240, 210, 122, 0.2) 0%, rgba(240, 210, 122, 0.07) 100%);
+  box-shadow: inset 0 -3px 0 var(--accent, #f0d27a), 0 8px 22px rgba(0, 0, 0, 0.28);
+}
+
+.lore-tab-label {
+  min-width: 0;
+}
+
+.lore-tab-index {
+  color: rgba(240, 210, 122, 0.55);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.lore-tab.is-active .lore-tab-index {
+  color: var(--accent, #f0d27a);
+}
+
+/* ---------- Панель контента ---------- */
+
+.lore-panel {
+  min-width: 0;
+  padding: 16px 16px 20px;
+  border: 1px solid var(--border, #313a4f);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(25, 30, 42, 0.96) 0%, rgba(16, 19, 27, 0.97) 100%);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.32);
+}
+
+/* Класс задаёт фон/отступы, поэтому скрытые панели прячем явно. */
+.lore-panel[hidden] {
+  display: none;
+}
+
+.lore-panel-head {
+  margin: 0 0 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-soft, #262d3d);
+}
+
+.lore-panel-kicker {
+  margin-bottom: 3px;
+  color: var(--text-dim, #9aa0ad);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.lore-panel-title {
+  margin: 0;
+  color: #fbecc9;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 23px;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+}
+
+/* ---------- Контент вкладки ---------- */
+
+.lore-doc {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.lore-doc > :first-child {
+  margin-top: 0;
+}
+
+.lore-doc > :last-child {
+  margin-bottom: 0;
+}
+
+.lore-heading {
+  margin: 24px 0 8px;
+  color: var(--accent, #f0d27a);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 19px;
+  line-height: 1.25;
+  letter-spacing: 0.01em;
+  text-wrap: balance;
+}
+
+.lore-subheading {
+  margin: 18px 0 6px;
+  color: #f2e7cb;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 16.5px;
+  line-height: 1.3;
+}
+
+.lore-p {
+  max-width: 76ch;
+  margin: 0 0 12px;
+  color: #ded8c8;
+  font-size: 15px;
+  line-height: 1.68;
+}
+
+.lore-strong {
+  color: #fbecc9;
+  font-weight: 700;
+}
+
+.lore-code {
+  padding: 1px 5px;
+  border: 1px solid rgba(240, 210, 122, 0.22);
+  border-radius: 5px;
+  background: rgba(240, 210, 122, 0.09);
+  color: #f6e6b8;
+  font-family: 'Cascadia Mono', Consolas, 'Courier New', monospace;
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+.lore-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 76ch;
+  margin: 10px 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.lore-list li {
+  position: relative;
+  padding-left: 20px;
+  color: #ded8c8;
+  font-size: 15px;
+  line-height: 1.62;
+}
+
+.lore-list li::before {
+  content: '✦';
+  position: absolute;
+  left: 0;
+  top: 0.02em;
+  color: var(--accent, #f0d27a);
+  font-size: 11px;
+  line-height: 1.9;
+  text-shadow: 0 0 8px rgba(240, 210, 122, 0.35);
+}
+
+.lore-pre {
+  max-width: 100%;
+  margin: 10px 0 16px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border: 1px solid var(--border-soft, #262d3d);
+  border-radius: 10px;
+  background: #0d1017;
+  color: #e6e0d0;
+  font-family: 'Cascadia Mono', Consolas, 'Courier New', monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+/* ---------- Таблицы ---------- */
+
+/* Таблица прокручивается внутри обёртки и не растягивает страницу по горизонтали. */
+.lore-table-wrap {
+  max-width: 100%;
+  margin: 10px 0 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  border: 1px solid var(--border-soft, #262d3d);
+  border-radius: 12px;
+  background: #0f1219;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(240, 210, 122, 0.35) transparent;
+  -webkit-overflow-scrolling: touch;
+}
+
+.lore-table {
+  width: 100%;
+  min-width: 560px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.lore-table th,
+.lore-table td {
+  padding: 10px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid rgba(49, 58, 79, 0.55);
+}
+
+.lore-table thead th {
+  background: #1c2130;
+  color: var(--accent, #f0d27a);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.lore-table tbody th {
+  background: #121620;
+  color: #f7ecd2;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lore-table tbody tr:nth-child(even) td {
+  background: rgba(255, 255, 255, 0.022);
+}
+
+.lore-table tbody tr:nth-child(even) th {
+  background: #161a24;
+}
+
+.lore-table tbody tr:last-child th,
+.lore-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* Первая колонка закреплена: при горизонтальной прокрутке видно, к какой фракции относится строка. */
+.lore-table thead th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+}
+
+.lore-table tbody th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+
+/* ---------- Фокус ---------- */
+
+.lore-back:focus-visible,
+.lore-tab:focus-visible,
+.lore-panel:focus-visible,
+.lore-table-wrap:focus-visible {
+  outline: 2px solid var(--accent, #f0d27a);
+  outline-offset: 2px;
+}
+
+/* =====================================================================
+   Десктоп (≥900px): экран занимает окно, прокручивается только контент.
+   ===================================================================== */
+
+@media (min-width: 900px) {
+  .lore-screen {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .lore-keyhint {
+    display: inline;
+  }
+
+  .lore-main {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 18px 24px 22px;
+  }
+
+  .lore-head {
+    flex: 0 0 auto;
+    margin: 0 2px 14px;
+  }
+
+  .lore-layout {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: 248px minmax(0, 1fr);
+    align-items: stretch;
+    gap: 18px;
+    min-height: 0;
+  }
+
+  /* Вертикальный список вкладок слева. */
+  .lore-tabs {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    min-height: 0;
+    padding: 8px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    border: 1px solid var(--border, #313a4f);
+    border-radius: 16px;
+    background: rgba(18, 21, 30, 0.8);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28);
+    scroll-snap-type: none;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(240, 210, 122, 0.32) transparent;
+  }
+
+  .lore-tab {
+    width: 100%;
+    min-height: 48px;
+    padding: 10px 12px 10px 16px;
+    text-align: left;
+    white-space: normal;
+    scroll-snap-align: none;
+  }
+
+  .lore-tab.is-active {
+    box-shadow: inset 3px 0 0 var(--accent, #f0d27a), 0 8px 22px rgba(0, 0, 0, 0.28);
+  }
+
+  /* Панель контента — единственный вертикальный скролл на экране. */
+  .lore-panel {
+    min-height: 0;
+    padding: 22px 26px 26px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: 16px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(240, 210, 122, 0.35) transparent;
+  }
+
+  .lore-panel-head {
+    margin-bottom: 14px;
+    padding-bottom: 13px;
+  }
+
+  .lore-panel-title {
+    font-size: 26px;
+  }
+
+  .lore-heading {
+    margin-top: 26px;
+    font-size: 20px;
+  }
+
+  .lore-p {
+    font-size: 15.5px;
+    line-height: 1.7;
+  }
+
+  .lore-list li {
+    font-size: 15.5px;
+  }
+
+  .lore-table {
+    font-size: 14px;
+  }
+
+  .lore-table th,
+  .lore-table td {
+    padding: 11px 14px;
+  }
+}
+
+/* Тонкие скроллбары панели в Chromium/WebKit. */
+@media (min-width: 900px) {
+  .lore-panel::-webkit-scrollbar,
+  .lore-tabs::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .lore-panel::-webkit-scrollbar-thumb,
+  .lore-tabs::-webkit-scrollbar-thumb {
+    border-radius: 8px;
+    background: rgba(240, 210, 122, 0.28);
+  }
+
+  .lore-panel::-webkit-scrollbar-track,
+  .lore-tabs::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+@media (max-width: 560px) {
+  .lore-screen {
+    min-height: 100vh;
+  }
+
+  .lore-topbar {
+    gap: 8px;
+  }
+
+  .lore-back {
+    padding: 9px 13px;
+  }
+
+  .lore-main {
+    padding: 12px 12px 34px;
+  }
+
+  .lore-panel {
+    padding: 15px 14px 18px;
+  }
+}

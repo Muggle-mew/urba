@@ -154,12 +154,13 @@ describe('карта мира: 3 города, 9 локаций, равност�
 });
 
 describe('контент: количество и ссылочная целостность', () => {
-  it('нормальный: 6 противников, 26 предметов, 10 способностей, 3 связки, 3 NPC, 3 задания; уникальные id', () => {
+  it('нормальный: 6 противников, 26 предметов, 10 способностей, 3 связки, 8 NPC, 3 задания; уникальные id', () => {
     expect(ENEMIES).toHaveLength(6);
     expect(ITEMS).toHaveLength(26);
     expect(ABILITIES).toHaveLength(10);
     expect(COMBOS).toHaveLength(3);
-    expect(NPCS).toHaveLength(3);
+    // #12: три прежних NPC и пять представителей фракций.
+    expect(NPCS).toHaveLength(8);
     expect(QUESTS).toHaveLength(3);
     const ids = (arr: { id: string }[]) => arr.map((x) => x.id);
     for (const arr of [ENEMIES, ITEMS, ABILITIES, COMBOS, NPCS, QUESTS, LOCATIONS, CITIES, DUNGEONS]) {

@@ -2,11 +2,11 @@ import { useState } from 'react';
 import {
   BALANCE,
   CITY_BY_ID,
-  FACTIONS,
   LOCATION_BY_ID,
   NPC_BY_ID,
   NPC_ROLE_NAMES,
   QUEST_BY_ID,
+  factionConfig,
   levelRangeText,
 } from '@urba/shared';
 import type { EnemyDef, GameState, InventoryItem } from '@urba/shared';
@@ -26,6 +26,7 @@ interface Props {
   onClearError: () => void;
   onStartBattle: (enemy: EnemyDef) => void;
   onOpenInventory: () => void;
+  onOpenLore: () => void;
   onTalkNpc: (npcId: string) => void;
   onTravel: (toId: string) => void;
   onEnterDungeon: (dungeonId: string) => void;
@@ -35,6 +36,14 @@ interface Props {
   onUseItem: (uid: string) => void;
   onReset: () => void;
 }
+
+/** Эмодзи-заглушки для NPC без спрайта (у представителей фракций пока нет своих изображений). */
+const NPC_EMOJI: Record<string, string> = {
+  trader: '🧔',
+  quest: '👴',
+  healer: '🌿',
+  representative: '🤝',
+};
 
 /**
  * Экран локации. Десктоп (≥900px): всё в одно окно — шапка со статусом, слева 60% ширины:
@@ -50,6 +59,7 @@ export function LocationScreen({
   onClearError,
   onStartBattle,
   onOpenInventory,
+  onOpenLore,
   onTalkNpc,
   onTravel,
   onEnterDungeon,
@@ -65,7 +75,7 @@ export function LocationScreen({
   const loc = LOCATION_BY_ID[game.locationId] ?? LOCATION_BY_ID['loc_shelter12'];
   const city = loc.cityId ? CITY_BY_ID[loc.cityId] : undefined;
   const dungeons = locationDungeons(loc.id);
-  const faction = FACTIONS[game.character.faction];
+  const faction = factionConfig(game.character.faction);
 
   const travelling = Boolean(game.travel);
   const secondsLeft = travelRemaining(game);
@@ -103,6 +113,7 @@ export function LocationScreen({
     .map((npc, i) => ({
       id: `npc:${npc.id}`,
       src: npc.icon,
+      emoji: npc.icon ? undefined : NPC_EMOJI[npc.role] ?? '👤',
       label: npc.name,
       x: 17 + i * 16,
       y: 40,
@@ -285,7 +296,7 @@ export function LocationScreen({
           </div>
         </section>
 
-        <HeroPanel game={game} onOpenInventory={onOpenInventory} />
+        <HeroPanel game={game} onOpenInventory={onOpenInventory} onOpenLore={onOpenLore} />
 
         <QuestsPanel game={game} />
 

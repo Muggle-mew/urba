@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BALANCE,
   CITY_BY_ID,
@@ -32,23 +32,36 @@ import {
   resolveTurn,
   startTravel,
 } from '@urba/engine';
-import { APP_CONFIG } from '../config/appConfig';
-import { createGameRepository } from '../repositories';
+import { createStageAGameRepository, hasLegacySave } from '../repositories';
+import type { StageASaveInspection } from '../repositories';
 import { BattleScreen } from './BattleScreen';
 import { CityScreen } from './CityScreen';
 import { CreateScreen } from './CreateScreen';
 import { DungeonScreen } from './DungeonScreen';
 import { InventoryScreen } from './InventoryScreen';
 import { LocationScreen } from './LocationScreen';
+import { LoreScreen } from './LoreScreen';
 import { NpcDialogScreen } from './NpcDialogScreen';
+import { SaveRecoveryScreen } from './SaveRecoveryScreen';
+import { StartWarning } from './StartWarning';
 import { WorldMapScreen } from './WorldMapScreen';
 import { playSound } from './sound';
 
-type Screen = 'create' | 'location' | 'battle' | 'inventory' | 'npc' | 'dungeon' | 'map' | 'city';
+type Screen = 'create' | 'location' | 'battle' | 'inventory' | 'npc' | 'dungeon' | 'map' | 'city' | 'lore';
 type BattleSource = 'location' | 'dungeon';
+/** Фаза чтения профиля: до успешного чтения или явного сброса запись поверх героя запрещена. */
+type LoadPhase = 'loading' | 'ready' | 'recovery';
+/** Случаи, в которых профиль нельзя открыть, но и затирать его нельзя. */
+type RecoveryState = Extract<
+  StageASaveInspection,
+  { status: 'corrupt' } | { status: 'read-error' } | { status: 'unavailable' }
+>;
 
-/** Репозиторий выбирается по конфигу (пока всегда Local). Клиент работает только через интерфейс. */
-const repository = createGameRepository(APP_CONFIG.repository);
+/**
+ * #12: новый профиль под отдельным ключом. Старое сохранение (urba-save) не читается
+ * и не изменяется — оно остаётся для отката на прежнюю версию.
+ */
+const repository = createStageAGameRepository();
 
 let uidCounter = 0;
 function nextUid(): string {
@@ -79,7 +92,17 @@ export interface BattleSummary {
 
 export default function App() {
   const [game, setGame] = useState<GameState | null>(null);
-  const [ready, setReady] = useState(false);
+  const [loadPhase, setLoadPhase] = useState<LoadPhase>('loading');
+  /** Причина, по которой показан экран восстановления (read-error/unavailable/corrupt). */
+  const [recovery, setRecovery] = useState<RecoveryState | null>(null);
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
+  const loadSeq = useRef(0);
+  /** Очередь сохранений: параллельные коммиты (тикер, действия игрока) не обгоняют друг друга. */
+  const commitChain = useRef<Promise<unknown>>(Promise.resolve());
+  /** Последнее успешно записанное состояние: тикер не должен работать со stale-замыканием. */
+  const gameRef = useRef<GameState | null>(null);
+  /** Предупреждение о новом старте, если найден профиль прежней версии. */
+  const [legacyNotice, setLegacyNotice] = useState<'none' | 'warning' | 'declined'>('none');
   const [screen, setScreen] = useState<Screen>('create');
   const [battle, setBattle] = useState<BattleState | null>(null);
   const [battleSource, setBattleSource] = useState<BattleSource>('location');
@@ -89,48 +112,105 @@ export default function App() {
   const [activeNpcId, setActiveNpcId] = useState<string | null>(null);
   const [mapSelected, setMapSelected] = useState<string>('');
   const [cityId, setCityId] = useState<string | null>(null);
+  /** Куда вернуться с экрана «Лор»: на карту или на локацию (панель героя). */
+  const [loreReturn, setLoreReturn] = useState<'location' | 'map'>('location');
+
+  /**
+   * Осмотр профиля. Важно различать «записи нет» (можно создавать героя) и
+   * «прочитать не удалось / запись повреждена» (только экран восстановления,
+   * без записи поверх исходника).
+   */
+  const loadProfile = useCallback(async () => {
+    const seq = ++loadSeq.current;
+    const legacy = hasLegacySave();
+    let inspected: StageASaveInspection;
+    try {
+      inspected = await repository.inspect();
+    } catch (e) {
+      console.warn('Не удалось загрузить сохранение:', e);
+      inspected = { status: 'read-error', error: e };
+    }
+    if (seq !== loadSeq.current) return;
+    if (inspected.status === 'ready') {
+      const prepared = prepareLoadedState(inspected.state);
+      gameRef.current = prepared;
+      setGame(prepared);
+      setRecovery(null);
+      setError(null);
+      if (prepared.battle && prepared.battle.status === 'ongoing') {
+        // Возвращаем игрока к следующему решению прерванного боем хода.
+        setBattle(prepared.battle);
+        setBattleSource(prepared.battleSource ?? 'location');
+        setScreen('battle');
+      } else {
+        setBattle(null);
+        setScreen(prepared.dungeon ? 'dungeon' : 'location');
+      }
+      setLoadPhase('ready');
+      return;
+    }
+    gameRef.current = null;
+    setGame(null);
+    setBattle(null);
+    if (inspected.status === 'empty') {
+      setRecovery(null);
+      setLoadPhase('ready');
+      if (legacy) {
+        // Старый герой не переносится: сначала спрашиваем, начинать ли новую версию.
+        setLegacyNotice('warning');
+      } else {
+        setLegacyNotice('none');
+        setScreen('create');
+      }
+      return;
+    }
+    // read-error / unavailable / corrupt: НЕ открываем создание и ничего не пишем.
+    setRecovery(inspected);
+    setLoadPhase('recovery');
+  }, []);
 
   // Загрузка через GameRepository (асинхронный интерфейс — задел под RemoteGameRepository).
   useEffect(() => {
-    let cancelled = false;
-    repository
-      .load()
-      .then((loaded) => {
-        if (cancelled) return;
-        const prepared = loaded ? prepareLoadedState(loaded) : null;
-        setGame(prepared);
-        if (prepared?.battle && prepared.battle.status === 'ongoing') {
-          // Возвращаем игрока к следующему решению прерванного боем хода.
-          setBattle(prepared.battle);
-          setBattleSource(prepared.battleSource ?? 'location');
-          setScreen('battle');
-        } else {
-          setScreen(prepared ? (prepared.dungeon ? 'dungeon' : 'location') : 'create');
-        }
-        setReady(true);
-      })
-      .catch((e) => {
-        if (cancelled) return;
-        console.warn('Не удалось загрузить сохранение:', e);
-        setReady(true);
-      });
+    void loadProfile();
     return () => {
-      cancelled = true;
+      // Устаревший ответ после размонтирования/повторного чтения не применяем.
+      loadSeq.current += 1;
     };
-  }, []);
+  }, [loadProfile]);
 
-  const commit = useCallback((next: GameState) => {
+  /**
+   * Транзакционный коммит: state/UI меняются только после успешной записи.
+   * При отказе setItem герой остаётся прежним (ни членство, ни HP, ни крышки не меняются),
+   * а ошибка показывается интерфейсу. Очередь сохраняет порядок параллельных коммитов
+   * (тикер восстановления HP и действия игрока).
+   */
+  const commit = useCallback((next: GameState): Promise<boolean> => {
     const stamped = { ...next, savedAt: Date.now() };
-    setGame(stamped);
-    void repository.save(stamped);
+    const run = commitChain.current.then(async (): Promise<boolean> => {
+      try {
+        await repository.save(stamped);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Не удалось сохранить игру.');
+        return false;
+      }
+      gameRef.current = stamped;
+      setGame(stamped);
+      setError(null);
+      return true;
+    });
+    commitChain.current = run.catch(() => undefined);
+    return run;
   }, []);
 
   // Тикер: раз в секунду завершает переход, начисляет восстановление HP и сохраняет состояние.
   useEffect(() => {
-    if (!ready || !game || screen === 'create' || screen === 'battle') return;
+    if (loadPhase !== 'ready' || screen === 'create' || screen === 'battle') return;
     const tick = () => {
+      // Берём последнее записанное состояние: коммит мог завершиться после рендера эффекта.
+      const current = gameRef.current;
+      if (!current) return;
       const now = Date.now();
-      let next = game;
+      let next = current;
       const travelRes = resolveTravel(next, now);
       if (travelRes.arrived) {
         next = travelRes.state;
@@ -141,23 +221,34 @@ export default function App() {
       }
       const recovered = applyRecovery(next, now);
       if (recovered !== next) next = recovered;
-      if (next !== game) commit(next);
+      if (next !== current) commit(next);
     };
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, [game, screen, commit, ready]);
+  }, [screen, commit, loadPhase]);
 
-  const handleCreated = (state: GameState) => {
-    commit(state);
+  const handleCreated = async (state: GameState) => {
+    setError(null);
+    const stamped = { ...state, savedAt: Date.now() };
+    try {
+      await repository.save(stamped);
+    } catch (e) {
+      // Новый профиль не создан: остаёмся на экране создания и показываем причину.
+      setError(e instanceof Error ? e.message : 'Не удалось сохранить игру.');
+      return;
+    }
+    gameRef.current = stamped;
+    setGame(stamped);
     setScreen('location');
     setBanner('Добро пожаловать в пустошь! Загляните в инвентарь и примерьте снаряжение.');
   };
 
-  const handleToggleSound = () => {
-    if (!game) return;
-    const next = { ...game, settings: { ...game.settings, sound: !game.settings.sound } };
-    commit(next);
-    if (next.settings.sound) playSound('click', true);
+  const handleToggleSound = async () => {
+    const current = gameRef.current;
+    if (!current) return;
+    const next = { ...current, settings: { ...current.settings, sound: !current.settings.sound } };
+    const saved = await commit(next);
+    if (saved && next.settings.sound) playSound('click', true);
   };
 
   /** Быстрое использование расходника (стимулятор/антирад) из подготовки к бою или экрана награды. */
@@ -412,6 +503,28 @@ export default function App() {
     setScreen('city');
   };
 
+  const handleOpenLore = (from: 'location' | 'map') => {
+    setLoreReturn(from);
+    setError(null);
+    setScreen('lore');
+  };
+
+  const handleCloseLore = () => {
+    setScreen(loreReturn);
+    // Возвращаем фокус на кнопку, с которой открыли «Лор», и гарантируем, что она
+    // в области просмотра (на телефоне панель героя ниже экрана — иначе фокус уезжает за край).
+    requestAnimationFrame(() => {
+      const selector = loreReturn === 'map' ? '.map-lore-btn' : '.hero-lore-btn';
+      const btn = document.querySelector<HTMLElement>(selector);
+      if (!btn) return;
+      btn.focus();
+      const rect = btn.getBoundingClientRect();
+      const outside =
+        rect.top < 0 || rect.bottom > window.innerHeight || rect.left < 0 || rect.right > window.innerWidth;
+      if (outside) btn.scrollIntoView({ block: 'center', inline: 'nearest' });
+    });
+  };
+
   const handleCityGoToLocation = (locationId: string) => {
     if (!game) return;
     if (locationId === game.locationId) {
@@ -426,8 +539,36 @@ export default function App() {
     setError(`Нет прямой дороги в «${target?.name ?? locationId}» из текущей локации.`);
   };
 
-  const handleReset = () => {
-    void repository.reset();
+  /**
+   * Сброс нового профиля. Сначала дожидаемся удаления и убеждаемся, что ключ v3 пуст:
+   * при отказе removeItem герой и экран остаются прежними, показывается ошибка.
+   */
+  const resetProfile = useCallback(async (): Promise<boolean> => {
+    try {
+      await repository.reset();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не удалось сбросить профиль.');
+      return false;
+    }
+    let check: StageASaveInspection;
+    try {
+      check = await repository.inspect();
+    } catch (e) {
+      check = { status: 'read-error', error: e };
+    }
+    if (check.status !== 'empty') {
+      setError('Профиль не удалось сбросить: запись всё ещё доступна в хранилище.');
+      return false;
+    }
+    return true;
+  }, []);
+
+  const handleReset = async () => {
+    setError(null);
+    const cleared = await resetProfile();
+    if (!cleared) return;
+    const hasOld = hasLegacySave();
+    gameRef.current = null;
     setGame(null);
     setBattle(null);
     setActiveNpcId(null);
@@ -435,9 +576,44 @@ export default function App() {
     setBanner(null);
     setError(null);
     setCityId(null);
+    // Если старый профиль на месте, перед новым стартом снова показываем предупреждение.
+    setLegacyNotice(hasOld ? 'warning' : 'none');
   };
 
-  if (!ready) {
+  const handleRetryLoad = async () => {
+    if (recoveryBusy) return;
+    setRecoveryBusy(true);
+    setError(null);
+    await loadProfile();
+    setRecoveryBusy(false);
+  };
+
+  /** Явный сброс с экрана восстановления: только после подтверждения и успешного удаления. */
+  const handleRecoveryReset = async () => {
+    if (recoveryBusy) return;
+    setRecoveryBusy(true);
+    setError(null);
+    const cleared = await resetProfile();
+    if (!cleared) {
+      setRecoveryBusy(false);
+      return;
+    }
+    const hasOld = hasLegacySave();
+    gameRef.current = null;
+    setGame(null);
+    setBattle(null);
+    setActiveNpcId(null);
+    setRecovery(null);
+    setBanner(null);
+    setError(null);
+    setCityId(null);
+    setScreen('create');
+    setLegacyNotice(hasOld ? 'warning' : 'none');
+    setLoadPhase('ready');
+    setRecoveryBusy(false);
+  };
+
+  if (loadPhase === 'loading') {
     return (
       <div className="loading-screen">
         <div className="loading-mark">✦</div>
@@ -446,30 +622,97 @@ export default function App() {
     );
   }
 
+  // Пока чтение не удалось или запись повреждена, создавать героя и писать поверх нельзя.
+  if (loadPhase === 'recovery' && recovery) {
+    return (
+      <SaveRecoveryScreen
+        kind={recovery.status}
+        problem={recovery.status === 'corrupt' ? recovery.problem : undefined}
+        busy={recoveryBusy}
+        error={error}
+        onRetry={() => void handleRetryLoad()}
+        onReload={() => window.location.reload()}
+        onReset={() => void handleRecoveryReset()}
+      />
+    );
+  }
+
+  // На экранах без собственного баннера ошибки (бой, инвентарь, NPC, «Лор»)
+  // показываем фиксированное уведомление о несохранённом прогрессе.
+  const errorToast = error ? (
+    <div className="banner banner-error app-error-toast" role="alert">
+      <span>{error}</span>
+      <button
+        type="button"
+        className="banner-close"
+        aria-label="Закрыть уведомление"
+        onClick={() => setError(null)}
+      >
+        ×
+      </button>
+    </div>
+  ) : null;
+
+  if (legacyNotice !== 'none') {
+    return (
+      <StartWarning
+        declined={legacyNotice === 'declined'}
+        onConfirm={() => {
+          setLegacyNotice('none');
+          setScreen('create');
+        }}
+        onDecline={() => setLegacyNotice('declined')}
+      />
+    );
+  }
+
   if (screen === 'create' || !game) {
-    return <CreateScreen onCreated={handleCreated} onReset={handleReset} hasSave={Boolean(game)} />;
+    return (
+      <CreateScreen
+        onCreated={handleCreated}
+        onReset={handleReset}
+        hasSave={Boolean(game)}
+        saveError={error}
+      />
+    );
   }
 
   if (screen === 'battle' && battle) {
     return (
-      <BattleScreen
-        battle={battle}
-        game={game}
-        summary={battleSummary}
-        onTurn={handleTurn}
-        onClose={handleLeaveBattle}
-        onUseItem={handleUseItem}
-      />
+      <>
+        {errorToast}
+        <BattleScreen
+          battle={battle}
+          game={game}
+          summary={battleSummary}
+          onTurn={handleTurn}
+          onClose={handleLeaveBattle}
+          onUseItem={handleUseItem}
+        />
+      </>
     );
   }
 
   if (screen === 'inventory') {
     return (
-      <InventoryScreen
-        game={game}
-        onChange={commit}
-        onBack={() => setScreen('location')}
-      />
+      <>
+        {errorToast}
+        <InventoryScreen
+          game={game}
+          onChange={commit}
+          onBack={() => setScreen('location')}
+        />
+      </>
+    );
+  }
+
+  if (screen === 'lore') {
+    // Возврат — в исходное представление: на карту или на локацию (панель героя).
+    return (
+      <>
+        {errorToast}
+        <LoreScreen onClose={handleCloseLore} />
+      </>
     );
   }
 
@@ -504,6 +747,7 @@ export default function App() {
         onOpenCity={handleOpenCity}
         onBack={() => setScreen('location')}
         onOpenInventory={() => setScreen('inventory')}
+        onOpenLore={() => handleOpenLore('map')}
         onDismissBanner={() => setBanner(null)}
         onClearError={() => setError(null)}
       />
@@ -538,15 +782,18 @@ export default function App() {
 
   if (screen === 'npc' && activeNpcId && NPC_BY_ID[activeNpcId]) {
     return (
-      <NpcDialogScreen
-        game={game}
-        npc={NPC_BY_ID[activeNpcId]}
-        onChange={commit}
-        onBack={() => {
-          setActiveNpcId(null);
-          setScreen('location');
-        }}
-      />
+      <>
+        {errorToast}
+        <NpcDialogScreen
+          game={game}
+          npc={NPC_BY_ID[activeNpcId]}
+          onChange={commit}
+          onBack={() => {
+            setActiveNpcId(null);
+            setScreen('location');
+          }}
+        />
+      </>
     );
   }
 
@@ -560,6 +807,7 @@ export default function App() {
       enemyById={(id) => ENEMY_BY_ID[id]}
       onStartBattle={handleStartBattle}
       onOpenInventory={() => setScreen('inventory')}
+      onOpenLore={() => handleOpenLore('location')}
       onTalkNpc={handleTalkNpc}
       onTravel={handleTravel}
       onEnterDungeon={handleEnterDungeon}

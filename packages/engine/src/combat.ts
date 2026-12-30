@@ -7,6 +7,7 @@ import {
   ENEMY_BY_ID,
   NON_STRIKE_ABILITY_IDS,
   PLAYER_ABILITY_IDS,
+  STAGE_A_SAVE_VERSION,
   ZONE_NAMES,
 } from '@urba/shared';
 import type {
@@ -26,6 +27,7 @@ import type {
 } from '@urba/shared';
 import { damagePipeline } from './damage';
 import { recalcDerived } from './progression';
+import { getPlayerLoadout } from './loadout';
 
 const C = BALANCE.combat;
 
@@ -112,6 +114,12 @@ function makeEffect(id: string, turns: number, value: number): ActiveEffect {
 
 export function makePlayerCombatant(state: GameState): Combatant {
   const derived = recalcDerived(state.character, state.equipment);
+  // v3 (#12): способности выдаются только по таблице AbilityUnlock; пока она пуста — их нет.
+  // v2-состояния (старые тесты и контрольные образцы) сохраняют прежний набор.
+  const abilities =
+    state.version >= STAGE_A_SAVE_VERSION
+      ? getPlayerLoadout(state.character.level).abilities
+      : [...PLAYER_ABILITY_IDS];
   return {
     name: state.character.name,
     level: state.character.level,
@@ -128,7 +136,7 @@ export function makePlayerCombatant(state: GameState): Combatant {
     weaponMastery: derived.weaponMastery,
     damageMultiplier: derived.damageMultiplier,
     effects: [],
-    abilities: [...PLAYER_ABILITY_IDS],
+    abilities,
   };
 }
 
@@ -158,10 +166,13 @@ export function createBattle(state: GameState, enemyId: string, seed: number): B
   void seed;
   const def = ENEMY_BY_ID[enemyId];
   if (!def) throw new Error(`Неизвестный противник: ${enemyId}`);
+  const isStageA = state.version >= STAGE_A_SAVE_VERSION;
   const battle: BattleState = {
     player: makePlayerCombatant(state),
     enemy: makeEnemyCombatant(def),
     enemyId,
+    // У v3-героя связки тоже закрыты, пока таблица AbilityUnlock пуста. У v2 поле отсутствует.
+    ...(isStageA ? { playerCombos: getPlayerLoadout(state.character.level).combos } : {}),
     behavior: def.behavior,
     turn: 1,
     status: 'ongoing',
@@ -521,7 +532,18 @@ export function resolveTurn(battleInput: BattleState, action: PlayerAction, rng:
   let playerUsedAbilityId: string | undefined;
   let actualPlayerAttackZones: AttackZone[] = [...action.attackZones];
 
-  if (combo && player.spirit >= combo.spiritCost) {
+  // Доступность специальных действий проверяем по данным боя: v2 — старый набор,
+  // v3 — только то, что открыто таблицей. Недоступный приём/связка не тратит заряд
+  // и не срабатывает: ход выполняется обычной атакой по выбранным зонам.
+  const comboUsable = Boolean(combo && (battle.playerCombos === undefined || battle.playerCombos.includes(combo.id)));
+  const abilityUsable = Boolean(abilityDef && player.abilities.includes(abilityDef.id));
+  if (Boolean(action.comboId || action.abilityId) && !comboUsable && !abilityUsable) {
+    if (!isValidZoneSelection(action.attackZones, C.attackZonesMax)) {
+      throw new Error('Навык недоступен: выберите зоны обычной атаки');
+    }
+  }
+
+  if (combo && comboUsable && player.spirit >= combo.spiritCost) {
     player.spirit -= combo.spiritCost;
     pushLog(battle, `${player.name} использует связку «${combo.name}»!`, 'effect');
     actualPlayerAttackZones = [];
@@ -553,7 +575,7 @@ export function resolveTurn(battleInput: BattleState, action: PlayerAction, rng:
         );
       }
     }
-  } else if (abilityDef && player.spirit >= abilityDef.spiritCost) {
+  } else if (abilityDef && abilityUsable && player.spirit >= abilityDef.spiritCost) {
     spendSpirit(player, abilityDef.spiritCost);
     playerUsedAbilityId = abilityDef.id;
     applyAbility(battle, player, enemy, abilityDef, action.attackZones, enemyDefenseNow, rng);

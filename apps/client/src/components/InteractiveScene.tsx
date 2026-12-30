@@ -10,6 +10,8 @@ export interface SceneSprite {
   src?: string;
   /** Подпись: на плейсхолдере и как плашка поверх картинки. */
   label?: string;
+  /** Эмодзи-заглушка вместо цветного плейсхолдера (например, у представителей без спрайта). */
+  emoji?: string;
   /** Центр спрайта по горизонтали: проценты от ширины контейнера. */
   x: number;
   /** Центр спрайта по вертикали: проценты от высоты контейнера. */
@@ -76,7 +78,7 @@ export function InteractiveScene({
           type="button"
           data-sprite-id={s.id}
           disabled={s.disabled}
-          className={`scene-sprite scene-tone-${s.tone ?? 'neutral'}${s.active ? ' active' : ''}${s.src ? ' has-image' : ''}`}
+          className={`scene-sprite scene-tone-${s.tone ?? 'neutral'}${s.active ? ' active' : ''}${s.src ? ' has-image' : s.emoji ? ' has-emoji' : ''}`}
           style={{ left: `${s.x}%`, top: `${s.y}%`, width: `${s.width}%` }}
           aria-label={s.ariaLabel ?? s.label ?? s.id}
           aria-pressed={s.active ? true : undefined}
@@ -89,6 +91,11 @@ export function InteractiveScene({
           {s.src ? (
             <>
               <img className="scene-sprite-img" src={s.src} alt={s.label ?? ''} draggable={false} />
+              {s.label && <span className="scene-sprite-caption">{s.label}</span>}
+            </>
+          ) : s.emoji ? (
+            <>
+              <span className="scene-emoji" aria-hidden="true">{s.emoji}</span>
               {s.label && <span className="scene-sprite-caption">{s.label}</span>}
             </>
           ) : (

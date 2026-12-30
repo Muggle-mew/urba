@@ -1,7 +1,7 @@
 // Предметы, экипировка и расходники.
 import { BALANCE } from '@urba/shared';
 import type { EquipSlot, GameState, InventoryItem, ItemDef, ItemRequirements } from '@urba/shared';
-import { recalcDerived, totalStats } from './progression';
+import { effectiveStats, recalcDerived } from './progression';
 
 export interface ItemDelta {
   name: string;
@@ -25,7 +25,7 @@ export function checkRequirements(
     return { ok: false, reason: `Требуется уровень ${req.level}` };
   }
   if (req.stats) {
-    const stats = totalStats(state.character.stats, state.equipment);
+    const stats = effectiveStats(state.character, state.equipment);
     for (const [key, val] of Object.entries(req.stats)) {
       const k = key as keyof typeof stats;
       if (stats[k] < (val ?? 0)) {

@@ -15,6 +15,7 @@ interface Props {
   onOpenCity: (cityId: string) => void;
   onBack: () => void;
   onOpenInventory: () => void;
+  onOpenLore: () => void;
   onDismissBanner: () => void;
   onClearError: () => void;
 }
@@ -52,6 +53,7 @@ export function WorldMapScreen({
   onOpenCity,
   onBack,
   onOpenInventory,
+  onOpenLore,
   onDismissBanner,
   onClearError,
 }: Props) {
@@ -106,6 +108,9 @@ export function WorldMapScreen({
         </div>
         <div className="top-bar-right">
           <span className="gold-badge">🪙 {game.gold}</span>
+          <button type="button" className="btn btn-ghost btn-small map-lore-btn" onClick={onOpenLore}>
+            Лор
+          </button>
           <button type="button" className="btn btn-ghost btn-small" onClick={onOpenInventory}>
             Инвентарь
           </button>

@@ -1,8 +1,15 @@
 // Доменные типы URBA: персонаж, предметы, бой, мир (города/локации/подземелья), задания.
 // Пакет @urba/shared не зависит от React и от браузера.
 
-/** Пост апокалиптический сеттинг: 5 фракций. */
+import type { FactionId } from './stage-a';
+
+/** Старые ID фракций (формат сохранения v2). В новом старте #12 не используются. */
 export type Faction = 'ark' | 'ash' | 'rusted' | 'anarchy' | 'circuit';
+
+/**
+ * Фракция героя: старый ID (для v2-образцов и отката), новый ID (#12) или null — нейтрал.
+ */
+export type FactionRef = Faction | FactionId | null;
 
 export type AttackZone = 1 | 2 | 3 | 4;
 export type StatKey = 'strength' | 'dexterity' | 'intuition' | 'intelligence';
@@ -255,7 +262,8 @@ export interface TravelState {
   endsAt: number;
 }
 
-export type NpcRole = 'trader' | 'quest' | 'healer';
+/** Роль NPC. `representative` — представитель фракции: оформляет присягу, выход и повторный вход (#12). */
+export type NpcRole = 'trader' | 'quest' | 'healer' | 'representative';
 
 export type QuestType = 'kill' | 'fetch' | 'visit';
 
@@ -313,7 +321,10 @@ export interface DungeonRoomDef {
 
 export interface CharacterState {
   name: string;
-  faction: Faction;
+  /** v2: старый ID; v3: новый FactionId или null (нейтрал до присяги). */
+  faction: FactionRef;
+  /** v3: герой хотя бы раз приносил присягу. Нужен для платы за повторный вход. */
+  hasSworn?: boolean;
   avatarIndex: number;
   level: number;
   exp: number;
@@ -397,6 +408,8 @@ export interface BattleState {
   player: Combatant;
   enemy: Combatant;
   enemyId: string;
+  /** v3: доступные герою связки на этот бой. Нет поля — формат v2 (доступны все связки). */
+  playerCombos?: string[];
   behavior: EnemyBehavior;
   turn: number;
   status: 'ongoing' | 'victory' | 'defeat' | 'draw';

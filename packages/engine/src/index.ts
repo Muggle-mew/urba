@@ -12,3 +12,5 @@ export * from './dungeon';
 export * from './combat';
 export * from './defeat';
 export * from './world';
+export * from './oath';
+export * from './loadout';

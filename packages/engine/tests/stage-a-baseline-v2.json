@@ -1,0 +1,238 @@
+{
+  "version": 2,
+  "savedAt": 1700000015000,
+  "character": {
+    "name": "Маяк",
+    "faction": "circuit",
+    "avatarIndex": 2,
+    "level": 1,
+    "exp": 45,
+    "stats": {
+      "strength": 5,
+      "dexterity": 5,
+      "intuition": 5,
+      "intelligence": 6
+    },
+    "freePoints": 3,
+    "hp": 63,
+    "spirit": 34,
+    "hpUpdatedAt": 1700000000000
+  },
+  "inventory": [
+    {
+      "id": "p_small_stim",
+      "icon": "assets/items/p_small_stim.png",
+      "name": "Малый стимулятор",
+      "kind": "consumable",
+      "price": 12,
+      "sellPrice": 5,
+      "durability": 1,
+      "maxDurability": 1,
+      "quality": 1,
+      "description": "Восстанавливает 30 единиц здоровья вне боя.",
+      "use": {
+        "hp": 30
+      },
+      "uid": "it_3"
+    }
+  ],
+  "equipment": {
+    "weapon": {
+      "id": "w_rusty_pistol",
+      "icon": "assets/items/w_rusty_pistol.png",
+      "name": "Ржавый пистолет",
+      "kind": "weapon",
+      "slot": "weapon",
+      "weaponClass": "pistol",
+      "damageMin": 2,
+      "damageMax": 4,
+      "bonuses": {
+        "strength": 1
+      },
+      "price": 10,
+      "sellPrice": 4,
+      "durability": 80,
+      "maxDurability": 80,
+      "quality": 1,
+      "description": "Потёртый пистолет, доставшийся от наёмника. Ещё способен стрелять.",
+      "uid": "it_1"
+    },
+    "chest": {
+      "id": "c_padded_vest",
+      "icon": "assets/items/c_padded_vest.png",
+      "name": "Стёганый бронежилет",
+      "kind": "armor",
+      "slot": "chest",
+      "armor": {
+        "2": 3
+      },
+      "price": 20,
+      "sellPrice": 8,
+      "durability": 70,
+      "maxDurability": 70,
+      "quality": 1,
+      "description": "Бронежилет на конском волосе. Дёшево и сердито защищает грудь.",
+      "uid": "it_2"
+    }
+  },
+  "locationId": "loc_old_city_ruins",
+  "travel": null,
+  "gold": 52,
+  "quests": [
+    {
+      "id": "qst_raiders",
+      "status": "active",
+      "progress": 1
+    }
+  ],
+  "dungeon": {
+    "dungeonId": "dungeon_bunker",
+    "seed": 3,
+    "floor": 0,
+    "roomIndex": 0,
+    "resolved": []
+  },
+  "battle": {
+    "player": {
+      "name": "Маяк",
+      "level": 1,
+      "hp": 58,
+      "maxHp": 76,
+      "spirit": 31,
+      "maxSpirit": 34,
+      "minDamage": 5,
+      "maxDamage": 10,
+      "armor": {
+        "1": 0,
+        "2": 3,
+        "3": 0,
+        "4": 0
+      },
+      "critChance": 0.07,
+      "dodgeChance": 0.05,
+      "parryChance": 0.038000000000000006,
+      "weaponMastery": 1,
+      "damageMultiplier": 1,
+      "effects": [],
+      "abilities": [
+        "ab_power_shot",
+        "ab_medkit",
+        "ab_frag_round",
+        "ab_armor_plates",
+        "ab_suppress",
+        "ab_flashbang",
+        "ab_aim"
+      ]
+    },
+    "enemy": {
+      "name": "Радиационная крыса",
+      "level": 2,
+      "hp": 32,
+      "maxHp": 38,
+      "spirit": 8,
+      "maxSpirit": 8,
+      "minDamage": 3,
+      "maxDamage": 6,
+      "armor": {
+        "1": 1,
+        "2": 1,
+        "3": 1,
+        "4": 1
+      },
+      "critChance": 0.08,
+      "dodgeChance": 0.12,
+      "parryChance": 0.02,
+      "weaponMastery": 1,
+      "damageMultiplier": 1,
+      "effects": [
+        {
+          "id": "bleed",
+          "name": "Кровотечение",
+          "turnsLeft": 2,
+          "value": 4,
+          "kind": "dot"
+        }
+      ],
+      "abilities": [
+        "ab_enemy_salvo"
+      ]
+    },
+    "enemyId": "en_rad_rat",
+    "behavior": "aggressive",
+    "turn": 2,
+    "status": "ongoing",
+    "bossPhase": 1,
+    "log": [
+      {
+        "id": 1,
+        "turn": 1,
+        "text": "Бой начался: Маяк против «Радиационная крыса» (агрессивный).",
+        "tone": "system"
+      },
+      {
+        "id": 2,
+        "turn": 1,
+        "text": "Маяк использует связку «Разрывные очереди»!",
+        "tone": "effect"
+      },
+      {
+        "id": 3,
+        "turn": 1,
+        "text": "Маяк → живот: 1 урона. Цель блокирует (−50% урона). Броня 1.",
+        "tone": "damage"
+      },
+      {
+        "id": 4,
+        "turn": 1,
+        "text": "Радиационная крыса получает «Кровотечение» (4 урона за ход, 3 х.).",
+        "tone": "effect"
+      },
+      {
+        "id": 5,
+        "turn": 1,
+        "text": "Маяк → грудь: 1 урона. Цель блокирует (−50% урона). Броня 1.",
+        "tone": "damage"
+      },
+      {
+        "id": 6,
+        "turn": 1,
+        "text": "Радиационная крыса → голова: 5 урона. Броня 0.",
+        "tone": "damage"
+      },
+      {
+        "id": 7,
+        "turn": 1,
+        "text": "Радиационная крыса теряет 4 здоровья от эффекта «Кровотечение».",
+        "tone": "effect"
+      }
+    ],
+    "history": [
+      {
+        "playerAttackZones": [
+          3,
+          2
+        ],
+        "playerDefenseZones": [
+          2,
+          3
+        ],
+        "enemyAttackZones": [
+          1
+        ],
+        "enemyDefenseZones": [
+          3
+        ]
+      }
+    ],
+    "rewards": {
+      "exp": 40,
+      "gold": 10,
+      "itemId": "p_small_stim"
+    }
+  },
+  "battleSource": "dungeon",
+  "settings": {
+    "sound": false,
+    "battleTutorialDone": true
+  }
+}

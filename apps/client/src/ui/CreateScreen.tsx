@@ -1,51 +1,36 @@
 import { useMemo, useState } from 'react';
-import { ABILITY_BY_ID, AVATARS, COMBOS, FACTIONS, PLAYER_ABILITY_IDS, randomName } from '@urba/shared';
-import type { Faction, GameState } from '@urba/shared';
-import { createInitialState, recalcDerived } from '@urba/engine';
-import {
-  factionBonusLines,
-  formatChance,
-  formatDamageRange,
-} from './statFormat';
+import { AVATARS, factionConfig, randomName } from '@urba/shared';
+import type { GameState } from '@urba/shared';
+import { createStageAInitialState, recalcDerived } from '@urba/engine';
+import { formatChance, formatDamageRange } from './statFormat';
 import './stats.css';
 
 interface Props {
-  onCreated: (state: GameState) => void;
+  onCreated: (state: GameState) => void | Promise<void>;
   onReset: () => void;
   hasSave: boolean;
+  /** Ошибка сохранения нового профиля (например, хранилище недоступно). */
+  saveError?: string | null;
 }
 
-const FACTIONS_ORDER: Faction[] = ['ark', 'ash', 'rusted', 'anarchy', 'circuit'];
-const FACTION_EMBLEMS: Record<Faction, string> = {
-  ark: '⚙',
-  ash: '🔥',
-  rusted: '☣',
-  anarchy: '✹',
-  circuit: '⚡',
-};
-
-export function CreateScreen({ onCreated, onReset, hasSave }: Props) {
-  const [faction, setFaction] = useState<Faction>('ark');
+export function CreateScreen({ onCreated, onReset, hasSave, saveError }: Props) {
   const [name, setName] = useState('');
   const [avatarIndex, setAvatarIndex] = useState(0);
   const [confirmReset, setConfirmReset] = useState(false);
 
-  const cfg = FACTIONS[faction];
+  const cfg = factionConfig(null);
   const canStart = name.trim().length > 0;
 
-  // Предварительный расчёт тем же путём, что и при создании героя: createInitialState + recalcDerived.
-  // Поэтому значения на форме совпадают с первым открытием инвентаря (стартовая экипировка уже учтена).
+  // Предварительный расчёт тем же путём, что и при создании героя: createStageAInitialState + recalcDerived.
+  // Стартовая экипировка уже учтена; фракции у нового героя нет.
   const preview = useMemo(() => {
-    const state = createInitialState(faction, name.trim() || 'Герой', avatarIndex);
+    const state = createStageAInitialState(name.trim() || 'Герой', avatarIndex);
     return recalcDerived(state.character, state.equipment);
-  }, [faction, name, avatarIndex]);
-  const bonusLines = factionBonusLines(faction, preview);
-  const abilities = PLAYER_ABILITY_IDS.map((id) => ABILITY_BY_ID[id]).filter(Boolean);
-  const combos = COMBOS;
+  }, [name, avatarIndex]);
 
   const start = () => {
     if (!canStart) return;
-    onCreated(createInitialState(faction, name, avatarIndex));
+    void onCreated(createStageAInitialState(name, avatarIndex));
   };
 
   return (
@@ -65,30 +50,9 @@ export function CreateScreen({ onCreated, onReset, hasSave }: Props) {
       <div className="create-body">
         <h1 className="create-title">Создание персонажа</h1>
         <p className="create-lead">
-          Двадцать второй век. Токсичная пустошь, радиация и руины старого мира. Выберите фракцию, которая поведёт вас
-          через пепел, — она определяет оформление и стартовые бонусы героя.
+          Двадцать второй век. Токсичная пустошь, радиация и руины старого мира. Вы начинаете путь нейтралом — без
+          фракции и её бонусов. Присягнуть одной из пяти сторон можно будет после 10-го уровня.
         </p>
-
-        <div className="faction-grid faction-grid-5">
-          {FACTIONS_ORDER.map((f) => {
-            const c = FACTIONS[f];
-            const active = faction === f;
-            return (
-              <button
-                key={f}
-                type="button"
-                className={`faction-card ${active ? 'active' : ''}`}
-                style={{ ['--card-accent' as string]: c.colors.accent }}
-                onClick={() => setFaction(f)}
-                aria-pressed={active}
-              >
-                <div className="faction-emblem">{FACTION_EMBLEMS[f]}</div>
-                <div className="faction-name">{c.title}</div>
-                <div className="faction-desc">{c.description}</div>
-              </button>
-            );
-          })}
-        </div>
 
         <div className="create-row">
           <div className="avatar-picker">
@@ -142,7 +106,7 @@ export function CreateScreen({ onCreated, onReset, hasSave }: Props) {
               <button
                 type="button"
                 className="btn btn-ghost"
-                onClick={() => setName(randomName(faction))}
+                onClick={() => setName(randomName(null))}
               >
                 Случайное имя
               </button>
@@ -166,33 +130,22 @@ export function CreateScreen({ onCreated, onReset, hasSave }: Props) {
                 <div className="create-preview-cell"><span>Уклонение</span><b>{formatChance(preview.dodgeChance)}</b></div>
                 <div className="create-preview-cell"><span>Парирование</span><b>{formatChance(preview.parryChance)}</b></div>
               </div>
-              {bonusLines.length > 0 && (
-                <div className="create-preview-bonus">
-                  {bonusLines.map((line) => (
-                    <div key={line} className="create-preview-bonus-line">{line}</div>
-                  ))}
-                </div>
-              )}
             </div>
             <div className="create-preview-abilities">
-              <div className="create-preview-sub">
-                Приёмы и связки · стартовый заряд {preview.maxSpirit} ед.
-              </div>
-              <div className="create-chips">
-                {abilities.map((ability) => (
-                  <span key={ability.id} className="create-ability-chip">
-                    <b>{ability.name}</b> — {ability.spiritCost} ед. заряда
-                  </span>
-                ))}
-                {combos.map((combo) => (
-                  <span key={combo.id} className="create-ability-chip combo" title="Связка приёмов">
-                    <b>{combo.name}</b> — {combo.spiritCost} ед. заряда
-                  </span>
-                ))}
+              <div className="create-preview-sub">Старт нейтрала</div>
+              <div className="hint-text">
+                До присяги доступна только базовая атака — без навыков и связок. Фракция выбирается после 10-го
+                уровня, присяга — с 11-го.
               </div>
             </div>
           </div>
         </section>
+
+        {saveError && (
+          <div className="banner banner-error" role="alert">
+            <span>{saveError}</span>
+          </div>
+        )}
 
         <div className="create-actions">
           <button type="button" className="btn btn-primary btn-big" disabled={!canStart} onClick={start}>

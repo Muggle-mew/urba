@@ -1,18 +1,28 @@
-// Генератор собственных случайных имён по фракциям (пост-апокалипсис).
-import type { Faction } from '../types';
+// Генератор собственных случайных имён. Новый герой #12 начинает нейтралом,
+// поэтому для null используется общий набор; старые и новые ID тоже поддержаны.
+import type { FactionRef } from '../types';
 
-const SYLLABLES: Record<Faction, string[]> = {
+const SYLLABLES: Record<string, string[]> = {
+  // v2 ID
   ark: ['арк', 'тор', 'рен', 'инж', 'дар', 'мил', 'ир', 'вен', 'аль', 'эль', 'мон', 'тер'],
   ash: ['пеп', 'мор', 'векс', 'нуар', 'уголь', 'тен', 'зар', 'чад', 'рэй', 'вен', 'тор', 'лэй'],
   rusted: ['зир', 'фрак', 'ксал', 'хар', 'вих', 'нор', 'гро', 'пси', 'рей', 'ур', 'шра', 'мал'],
   anarchy: ['бунт', 'рог', 'клык', 'сор', 'дик', 'вол', 'скай', 'джо', 'хак', 'рев', 'шок', 'бар'],
   circuit: ['вольт', 'ток', 'неон', 'конт', 'байт', 'чип', 'сиг', 'мод', 'дуг', 'зер', 'код', 'линк'],
+  // v3 ID (#12)
+  ustav: ['арк', 'тор', 'рен', 'дар', 'мил', 'ир', 'вен', 'аль', 'эль', 'мон', 'тер', 'ник'],
+  pepel: ['пеп', 'мор', 'векс', 'нуар', 'уголь', 'тен', 'зар', 'чад', 'рэй', 'вен', 'тор', 'лэй'],
+  anarhiya: ['бунт', 'рог', 'клык', 'сор', 'дик', 'вол', 'скай', 'джо', 'хак', 'рев', 'шок', 'бар'],
+  kontur: ['вольт', 'ток', 'неон', 'конт', 'байт', 'чип', 'сиг', 'мод', 'дуг', 'зер', 'код', 'линк'],
+  oskolki: ['зир', 'фрак', 'ксал', 'хар', 'вих', 'нор', 'гро', 'пси', 'рей', 'ур', 'шра', 'мал'],
+  // Нейтрал: общий набор без привязки к стороне.
+  neutral: ['ар', 'тор', 'рен', 'дар', 'мил', 'ир', 'вен', 'аль', 'эль', 'мон', 'тер', 'ник'],
 };
 
 const SUFFIXES = ['', 'а', 'ий', 'он', 'ар', 'эль', 'ин', 'орн'];
 
-export function randomName(faction: Faction, rand: () => number = Math.random): string {
-  const roots = SYLLABLES[faction];
+export function randomName(faction: FactionRef | undefined = null, rand: () => number = Math.random): string {
+  const roots = (faction && SYLLABLES[faction]) || SYLLABLES.neutral;
   const first = roots[Math.floor(rand() * roots.length)];
   const second = roots[Math.floor(rand() * roots.length)];
   const suffix = SUFFIXES[Math.floor(rand() * SUFFIXES.length)];
