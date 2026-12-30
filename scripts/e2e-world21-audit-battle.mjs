@@ -142,11 +142,13 @@ try {
   // ---------- C1. Два одинаковых стимулятора на экране победы — одна кнопка с количеством ----------
   {
     const { ctx, page } = await seeded((s) => {
-      s.character.level = 5;
+      // Сильный, но раненый герой: победа не должна зависеть от случайного seed/крита
+      // (в CI на Ubuntu первый вариант с level 5 иногда заканчивался поражением).
+      s.character.level = 1;
       s.character.exp = 0;
-      s.character.hp = 40;
+      s.character.hp = 120;
       s.character.spirit = 100;
-      s.character.stats = { ...s.character.stats, strength: 20, dexterity: 10, intelligence: 10 };
+      s.character.stats = { ...s.character.stats, strength: 100, dexterity: 100, intelligence: 100 };
       const stim = s.inventory.find((i) => i.id === 'p_small_stim') ?? s.inventory[0];
       s.inventory = [{ ...stim, uid: 'audit_stim_1' }, { ...stim, uid: 'audit_stim_2' }];
     });
