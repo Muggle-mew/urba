@@ -343,7 +343,27 @@ try {
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.world-location-shell', { timeout: 10000 });
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    check('S6', 'мобильный профиль v4 загружается без горизонтального переполнения', overflow <= 1, `${overflow}px`);
+    // Возврат из диалога NPC должен восстанавливать позицию прокрутки локации.
+    const scrollBefore = await page.evaluate(() => {
+      window.scrollTo(0, 450);
+      return Math.round(window.scrollY);
+    });
+    await page.evaluate(() => {
+      document.querySelector('[data-npc-id="npc_overseer"] [data-npc-role="quest"]')?.click();
+    });
+    await page.waitForSelector('.npc-shell', { timeout: 5000 });
+    await page.waitForTimeout(350);
+    const scrollNpc = await page.evaluate(() => Math.round(window.scrollY));
+    await page.getByRole('button', { name: '← В локацию' }).click();
+    await page.waitForSelector('.world-location-shell', { timeout: 5000 });
+    await page.waitForTimeout(350);
+    const scrollAfter = await page.evaluate(() => Math.round(window.scrollY));
+    check(
+      'S6',
+      'мобильный профиль v4: нет горизонтального переполнения; возврат из NPC восстанавливает позицию локации',
+      overflow <= 1 && scrollBefore > 0 && scrollNpc < scrollBefore && Math.abs(scrollAfter - scrollBefore) <= 2,
+      `${overflow}px; локация ${scrollBefore} → NPC ${scrollNpc} → локация ${scrollAfter}`,
+    );
     await ctx.close();
   }
 

@@ -251,14 +251,6 @@ export default function WorldApp() {
     };
   }, [applyInspection]);
 
-  // Диалог NPC на мобильных использует прокрутку окна: при входе показываем начало
-  // раздела, а не унаследованную позицию списка локации. Возврат позиции — в handleCloseNpc.
-  useEffect(() => {
-    if (screen !== 'npc') return;
-    window.scrollTo(0, 0);
-    document.querySelector<HTMLElement>('.npc-layout')?.scrollTo(0, 0);
-  }, [screen, activeNpcId, activeNpcTab]);
-
   const handleRetryRead = () => {
     applyInspection(repository.inspect(Date.now()));
   };
