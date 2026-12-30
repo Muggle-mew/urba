@@ -1,4 +1,6 @@
 // #21: 8 обычных видов (5 старых + 3 новых) и 5 боссов.
+// После первичной симуляции (решение автора) усилены только боссы 19/26/30; уровни, награды, поведение,
+// способности и ранние боссы не менялись.
 // Старые пять хранят прежние опорные статы; их опорный уровень R — старый level из data/enemies.ts.
 // Обычные виды масштабируются формулой из URBA-21-design.md; боссы фиксированы.
 import type { EnemyDef } from '../types';
@@ -114,35 +116,35 @@ export const WORLD21_ENEMIES: EnemyDef[] = [
   {
     id: 'en_salt_baron', emoji: '👑', name: 'Солевой барон',
     description: 'Хозяин Соляных шахт. Агрессивный босс, полагающийся на прямой урон и залпы.',
-    level: 19, baseLevel: 19, maxHp: 205, maxSpirit: 30,
+    level: 19, baseLevel: 19, maxHp: 280, maxSpirit: 30,
     stats: { strength: 13, dexterity: 7, intuition: 6, intelligence: 5 },
-    minDamage: 9, maxDamage: 13, armor: { 1: 6, 2: 7, 3: 6, 4: 5 },
-    critChance: 0.1, dodgeChance: 0.06, parryChance: 0.05, weaponMastery: 4,
+    minDamage: 36, maxDamage: 48, armor: { 1: 10, 2: 11, 3: 10, 4: 9 },
+    critChance: 0.12, dodgeChance: 0.06, parryChance: 0.08, weaponMastery: 5,
     behavior: 'aggressive', abilities: ['ab_enemy_salvo'],
     rewards: { exp: 540, gold: 144 },
-    boss: { phaseAt: 0.5, phase2: { damageBonus: 2, armorBonus: 2, message: 'Солевой барон идёт на таран — вторая фаза!' } },
+    boss: { phaseAt: 0.5, phase2: { damageBonus: 5, armorBonus: 3, message: 'Солевой барон идёт на таран — вторая фаза!' } },
   },
   {
     id: 'en_smelter', emoji: '🔨', name: 'Мастер плавки',
     description: 'Хозяин Завода. Оборонительный босс в тяжёлой броне, усиливает защиту и бьёт залпами.',
-    level: 26, baseLevel: 26, maxHp: 240, maxSpirit: 32,
+    level: 26, baseLevel: 26, maxHp: 800, maxSpirit: 32,
     stats: { strength: 15, dexterity: 5, intuition: 7, intelligence: 8 },
-    minDamage: 11, maxDamage: 15, armor: { 1: 8, 2: 10, 3: 8, 4: 7 },
-    critChance: 0.07, dodgeChance: 0.04, parryChance: 0.1, weaponMastery: 6,
+    minDamage: 48, maxDamage: 64, armor: { 1: 13, 2: 15, 3: 13, 4: 12 },
+    critChance: 0.1, dodgeChance: 0.05, parryChance: 0.13, weaponMastery: 6,
     behavior: 'defensive', abilities: ['ab_enemy_armor', 'ab_enemy_salvo'],
     rewards: { exp: 680, gold: 186 },
-    boss: { phaseAt: 0.5, phase2: { damageBonus: 2, armorBonus: 2, message: 'Мастер плавки запускает горн на полную — вторая фаза!' } },
+    boss: { phaseAt: 0.5, phase2: { damageBonus: 5, armorBonus: 4, message: 'Мастер плавки запускает горн на полную — вторая фаза!' } },
   },
   {
     id: 'en_helios_zero', emoji: '☢️', name: 'Гелиос-Ноль',
     description: 'Страж Глубинного разлома. Тактичный босс: токсины, залпы и точный выбор защиты.',
-    level: 30, baseLevel: 30, maxHp: 275, maxSpirit: 36,
+    level: 30, baseLevel: 30, maxHp: 450, maxSpirit: 36,
     stats: { strength: 16, dexterity: 8, intuition: 9, intelligence: 10 },
-    minDamage: 12, maxDamage: 17, armor: { 1: 9, 2: 11, 3: 9, 4: 8 },
-    critChance: 0.1, dodgeChance: 0.08, parryChance: 0.06, weaponMastery: 6,
+    minDamage: 46, maxDamage: 60, armor: { 1: 14, 2: 16, 3: 14, 4: 13 },
+    critChance: 0.12, dodgeChance: 0.08, parryChance: 0.08, weaponMastery: 7,
     behavior: 'tactical', abilities: ['ab_enemy_toxins', 'ab_enemy_salvo'],
     rewards: { exp: 760, gold: 210 },
-    boss: { phaseAt: 0.5, phase2: { damageBonus: 2, armorBonus: 2, message: 'Гелиос-Ноль открывает шлюзы реактора — вторая фаза!' } },
+    boss: { phaseAt: 0.5, phase2: { damageBonus: 10, armorBonus: 5, message: 'Гелиос-Ноль открывает шлюзы реактора — вторая фаза!' } },
   },
 ];
 

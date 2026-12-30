@@ -755,9 +755,9 @@ describe('бой из комнаты подземелья', () => {
         expect(battle.enemyId).toBe(bossId);
         expect(battle.enemy.level).toBe(bossLevel);
         expect(battle.enemy.maxHp).toBe(WORLD21_ENEMY_BY_ID[bossId].maxHp);
-        // Вторая фаза: ≤50% HP, +2 урон и +2 брони (данные вида).
+        // Вторая фаза: ≤50% HP и параметры из данных вида (у поздних боссов они усилены настройкой #21).
         expect(battle.boss).toEqual(WORLD21_ENEMY_BY_ID[bossId].boss);
-        expect(battle.boss).toMatchObject({ phaseAt: 0.5, phase2: { damageBonus: 2, armorBonus: 2 } });
+        expect(battle.boss?.phaseAt).toBe(0.5);
         expect(battle.bossPhase).toBe(1);
         // Награды: 4×(40+5L) опыта и 3×(10+2L) крышек, трофей — из модуля наград.
         expect(battle.rewards.exp).toBe(exp);

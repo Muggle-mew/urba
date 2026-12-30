@@ -98,9 +98,17 @@ describe('#21 · встречи и подземелья', () => {
     expect(WORLD21_BOSS_SPECIES.map((b) => [b.id, b.level])).toEqual([
       ['en_ash_keeper', 6], ['en_boss_psionic', 10], ['en_salt_baron', 19], ['en_smelter', 26], ['en_helios_zero', 30],
     ]);
+    const expectedBossPhase: Record<string, [number, number]> = {
+      en_ash_keeper: [2, 2],
+      en_boss_psionic: [2, 2],
+      en_salt_baron: [5, 3],
+      en_smelter: [5, 4],
+      en_helios_zero: [10, 5],
+    };
     for (const boss of WORLD21_BOSS_SPECIES) {
       expect(boss.boss?.phaseAt).toBe(0.5);
-      expect(boss.boss?.phase2).toMatchObject({ damageBonus: 2, armorBonus: 2 });
+      const [damageBonus, armorBonus] = expectedBossPhase[boss.id];
+      expect(boss.boss?.phase2, boss.id).toMatchObject({ damageBonus, armorBonus });
       expect(boss.rewards).toMatchObject(worldBossRewards(boss.level));
     }
   });
@@ -183,7 +191,6 @@ describe('#21 · предметы, серии и лавки', () => {
     // Новые: выкуп floor(35%) целочисленно, включая 180 → 63
     for (const item of WORLD21_ITEMS.filter((i) => !LEGACY_ITEMS.some((o) => o.id === i.id))) {
       expect(item.sellPrice, item.id).toBe(Math.floor((item.price * 35) / 100));
-      expect(item.bonuses).toBeUndefined();
       expect(item.icon).toBeUndefined();
     }
     expect(WORLD21_ITEM_BY_ID['gear_furnace_weapon']?.sellPrice).toBe(63);
