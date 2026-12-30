@@ -6,10 +6,12 @@ import {
   STAGE_A_FACTIONS,
   STARTING_RESOURCES,
   STARTING_STATS,
+  WORLD21_MAX_LEVEL,
   getItemDef,
   isLegacyFaction,
   isStageAFaction,
   stageAStatBonus,
+  worldExpForLevel,
 } from '@urba/shared';
 import type {
   ArmorByZone,
@@ -170,19 +172,23 @@ export interface ExperienceResult {
  */
 export function applyXp(state: GameState, amount: number): ExperienceResult {
   const leveledUp: number[] = [];
+  // #21: у схемы v4 своя кривая до 30-го уровня; v2/v3 сохраняют прежнюю шкалу.
+  const isWorld = state.version >= 4;
+  const maxLevel = isWorld ? WORLD21_MAX_LEVEL : BALANCE.progression.maxLevel;
+  const thresholdOf = isWorld ? worldExpForLevel : expForLevel;
   let level = state.character.level;
   let exp = state.character.exp + Math.max(0, Math.floor(amount));
   let freePoints = state.character.freePoints;
 
-  while (level < BALANCE.progression.maxLevel && exp >= expForLevel(level)) {
-    exp -= expForLevel(level);
+  while (level < maxLevel && exp >= thresholdOf(level)) {
+    exp -= thresholdOf(level);
     level += 1;
     freePoints += BALANCE.progression.pointsPerLevel;
     leveledUp.push(level);
   }
-  // На максимальном уровне опыт не копится сверх порога.
-  if (level >= BALANCE.progression.maxLevel) {
-    exp = Math.min(exp, expForLevel(level) - 1);
+  // На максимальном уровне опыт не копится: v4 показывает «Максимальный уровень», старые схемы — прежний зажим.
+  if (level >= maxLevel) {
+    exp = isWorld ? 0 : Math.min(exp, expForLevel(level) - 1);
   }
 
   const next: GameState = {

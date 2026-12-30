@@ -14,3 +14,4 @@ export * from './defeat';
 export * from './world';
 export * from './oath';
 export * from './loadout';
+export * from './world21';

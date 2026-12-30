@@ -8,3 +8,4 @@ export * from './repository';
 export * from './errors';
 export * from './stage-a';
 export * from './lore';
+export * from './world21';

@@ -15,6 +15,7 @@ import type {
   ActiveEffect,
   AiAction,
   AttackZone,
+  BattleRewards,
   BattleState,
   Combatant,
   EnemyBehavior,
@@ -161,10 +162,22 @@ export function makeEnemyCombatant(def: EnemyDef): Combatant {
   };
 }
 
-export function createBattle(state: GameState, enemyId: string, seed: number): BattleState {
+export interface CreateBattleOptions {
+  /** #21: готовая карточка противника (масштабированная/новая); иначе поиск по старому ENEMY_BY_ID. */
+  enemy?: EnemyDef;
+  rewards?: BattleRewards;
+  encounterId?: string;
+}
+
+export function createBattle(
+  state: GameState,
+  enemyId: string,
+  seed: number,
+  options?: CreateBattleOptions,
+): BattleState {
   // seed сохраняется вызывающим кодом для воспроизводимости серии бросков (в сохранение не пишется).
   void seed;
-  const def = ENEMY_BY_ID[enemyId];
+  const def = options?.enemy ?? ENEMY_BY_ID[enemyId];
   if (!def) throw new Error(`Неизвестный противник: ${enemyId}`);
   const isStageA = state.version >= STAGE_A_SAVE_VERSION;
   const battle: BattleState = {
@@ -177,9 +190,11 @@ export function createBattle(state: GameState, enemyId: string, seed: number): B
     turn: 1,
     status: 'ongoing',
     bossPhase: 1,
+    ...(options?.enemy?.boss ? { boss: options.enemy.boss } : {}),
+    ...(options?.encounterId ? { encounterId: options.encounterId } : {}),
     log: [],
     history: [],
-    rewards: { ...def.rewards },
+    rewards: options?.rewards ? { ...options.rewards } : { ...def.rewards },
   };
   pushLog(battle, `Бой начался: ${battle.player.name} против «${def.name}» (${behaviorTitle(def.behavior)}).`, 'system');
   return battle;
@@ -487,7 +502,7 @@ function finishTurn(battle: BattleState, rng: Rng, historyEntry: TurnHistory): B
   }
 
   // Вторая фаза босса: включается при падении HP ниже порога.
-  const bossDef = ENEMY_BY_ID[battle.enemyId]?.boss;
+  const bossDef = battle.boss ?? ENEMY_BY_ID[battle.enemyId]?.boss;
   if (bossDef && battle.bossPhase === 1 && battle.enemy.hp <= battle.enemy.maxHp * bossDef.phaseAt) {
     battle.bossPhase = 2;
     battle.enemy.minDamage += bossDef.phase2.damageBonus;

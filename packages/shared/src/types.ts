@@ -18,6 +18,52 @@ export type EnemyBehavior = 'aggressive' | 'defensive' | 'tactical';
 /** Диапазон рекомендуемых уровней [min, max]. */
 export type LevelRange = [number, number];
 
+// ---------- #21: мир трёх карт (схема v4) ----------
+
+export type WorldPermit = 'salt' | 'kuznya';
+
+/** Условия прохода по ориентированному ребру (для обратного направления не задаются). */
+export interface TravelRequirement {
+  permits?: WorldPermit[];
+  minLevel?: number;
+}
+
+/** Одна карточка встречи на узле мира. Уровень и seed фиксируются до боя. */
+export interface EncounterState {
+  /** Уникальный ID встречи (enc_<узел>_<вид>_<серия>); повторный исход с тем же ID ничего не начисляет. */
+  id: string;
+  /** ID вида противника (en_*). */
+  species: string;
+  /** Узел, к которому относится карточка. */
+  nodeId: string;
+  /** Фактический уровень встречи. */
+  level: number;
+  seed: number;
+}
+
+/** Состояние мира v4: посещения, допуски, встречи, детерминированный генератор. */
+export interface WorldState {
+  /** Версия под-схемы мира (1). */
+  schema: 1;
+  /** Базовое зерно генерации встреч. */
+  seed: number;
+  /** Счётчик выданных карточек (для уникальных ID и зерна). */
+  serial: number;
+  /** Посещённые узлы (фактические прибытия). */
+  visited: string[];
+  /** Постоянные допуски регионов. */
+  permits: WorldPermit[];
+  /** Карточки встреч по узлам; заполняются при первом прибытии/показе узла. */
+  encounters: Record<string, EncounterState[]>;
+}
+
+/** Отложенная предметная награда (полная сумка): выдаётся при появлении места. */
+export interface PendingReward {
+  itemId: string;
+  /** Источник для сообщения/отладки: encounter, boss, quest и т.п. */
+  source: string;
+}
+
 /** Фоновые изображения сцены для двух ориентаций: браузер (горизонтально) и мобильные (вертикально). */
 export interface SceneBackgrounds {
   landscape: string;
@@ -169,6 +215,10 @@ export interface EnemyDef {
   name: string;
   /** Путь к спрайту противника (PNG с прозрачностью). Нет — используется эмодзи-заглушка. */
   icon?: string;
+  /** #21: эмодзи-заглушка для видов без спрайта. */
+  emoji?: string;
+  /** #21: опорный уровень R для масштабирования обычных видов (старые виды — их прежний level). */
+  baseLevel?: number;
   description: string;
   level: number;
   maxHp: number;
@@ -197,7 +247,7 @@ export interface LocationDef {
   /** Фоновые изображения локации (landscape/portrait); при наличии заменяют градиент сцены. */
   backgrounds?: SceneBackgrounds;
   enemies: string[];
-  neighbors: { id: string; seconds: number }[];
+  neighbors: { id: string; seconds: number; requires?: TravelRequirement }[];
   buildingIds: string[];
   /** NPC, доступные в локации. */
   npcs: string[];
@@ -212,6 +262,8 @@ export interface LocationDef {
   mapY: number;
   /** Тип узла карты. */
   nodeKind: 'city' | 'wild' | 'inner';
+  /** Регион мира #21 ('ostrog' | 'salt' | 'kuznya'); у старой карты не задан. */
+  region?: string;
 }
 
 export interface CityDef {
@@ -232,6 +284,8 @@ export interface CityDef {
   /** Координаты города на карте мира (равносторонний треугольник), проценты. */
   mapX: number;
   mapY: number;
+  /** Регион мира #21. */
+  region?: string;
 }
 
 export interface DungeonDef {
@@ -253,6 +307,10 @@ export interface DungeonDef {
   /** Координаты входа на экране города, проценты. */
   mapX: number;
   mapY: number;
+  /** #21: базовые уровни обычных комнат по этажам (1/2/3). */
+  floorBaseLevels?: [number, number, number];
+  /** #21: разброс уровня встречи вокруг базы (по умолчанию 2). */
+  levelSpread?: number;
 }
 
 export interface TravelState {
@@ -300,6 +358,8 @@ export interface QuestState {
   id: string;
   status: 'active' | 'completed' | 'rewarded';
   progress: number;
+  /** #21: найденные уникальные объекты задания (для заданий-осмотров). */
+  marks?: string[];
 }
 
 export interface DungeonState {
@@ -353,6 +413,10 @@ export interface GameState {
   battle?: BattleState | null;
   /** Источник текущего боя: локация или подземелье. */
   battleSource?: 'location' | 'dungeon';
+  /** #21: мир трёх карт и его сохраняемое состояние (у v2/v3 отсутствует). */
+  world?: WorldState;
+  /** #21: предметы, которые ждут места в сумке. */
+  pendingRewards?: PendingReward[];
   settings: {
     sound: boolean;
     /** Первый бой завершён — обучающая подсказка про блок/пробитие больше не нужна. */
@@ -415,6 +479,10 @@ export interface BattleState {
   status: 'ongoing' | 'victory' | 'defeat' | 'draw';
   /** Текущая фаза босса (1 — обычная, 2 — усиленная). */
   bossPhase: 1 | 2;
+  /** #21: параметры второй фазы для боя (в т.ч. для масштабированных/новых боссов). */
+  boss?: BossPhaseDef;
+  /** #21: ID карточки встречи, если бой начат из мира (для замены после исхода). */
+  encounterId?: string;
   log: LogEntry[];
   history: TurnHistory[];
   rewards: BattleRewards;
