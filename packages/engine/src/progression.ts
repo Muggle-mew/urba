@@ -1,5 +1,16 @@
 // Опыт, уровни, производные характеристики и создание персонажа. Чистые функции.
-import { BALANCE, FACTIONS, LOCATION_BY_ID, STARTING_RESOURCES, STARTING_STATS, getItemDef } from '@urba/shared';
+import {
+  BALANCE,
+  FACTIONS,
+  LOCATION_BY_ID,
+  STAGE_A_FACTIONS,
+  STARTING_RESOURCES,
+  STARTING_STATS,
+  getItemDef,
+  isLegacyFaction,
+  isStageAFaction,
+  stageAStatBonus,
+} from '@urba/shared';
 import type {
   ArmorByZone,
   CharacterState,
@@ -59,15 +70,38 @@ export function totalStats(stats: CharacterStats, equipment: EquipmentState): Ch
   };
 }
 
+/**
+ * Действующие характеристики героя: постоянные очки + экипировка + бонус новой фракции.
+ * У v2-героев старый фракционный бонус уже лежит в character.stats, поэтому stageAStatBonus = 0.
+ */
+export function effectiveStats(
+  character: Pick<CharacterState, 'stats' | 'faction'>,
+  equipment: EquipmentState,
+): CharacterStats {
+  const base = totalStats(character.stats, equipment);
+  const f = stageAStatBonus(character.faction);
+  return {
+    strength: base.strength + f.strength,
+    dexterity: base.dexterity + f.dexterity,
+    intuition: base.intuition + f.intuition,
+    intelligence: base.intelligence + f.intelligence,
+  };
+}
+
 /** Производные характеристики персонажа с учётом экипировки и фракции. Формулы не менялись. */
 export function recalcDerived(
   character: Pick<CharacterState, 'stats' | 'level' | 'faction'>,
   equipment: EquipmentState,
 ): DerivedStats {
   const c = BALANCE.combat;
-  const faction = FACTIONS[character.faction];
   const bonus = sumBonuses(equipment);
-  const stats = totalStats(character.stats, equipment);
+  const stats = effectiveStats(character, equipment);
+  const legacyFaction = isLegacyFaction(character.faction) ? FACTIONS[character.faction] : undefined;
+  const newFaction = isStageAFaction(character.faction) ? STAGE_A_FACTIONS[character.faction] : undefined;
+  const hpBonus = legacyFaction?.hpBonus ?? newFaction?.bonus.hp ?? 0;
+  const spiritBonus = legacyFaction?.spiritBonus ?? newFaction?.bonus.spirit ?? 0;
+  const critBonus = legacyFaction?.critBonus ?? newFaction?.bonus.critChance ?? 0;
+  const damageMultiplier = legacyFaction?.damageMultiplier ?? newFaction?.bonus.damageMul ?? 1;
   const weapon = equipment.weapon;
 
   const weaponMastery = 1 + Math.floor((character.level - 1) / 5);
@@ -91,13 +125,12 @@ export function recalcDerived(
     c.hpBase +
     stats.strength * c.hpPerStrength +
     character.level * c.hpPerLevel +
-    faction.hpBonus +
+    hpBonus +
     bonus.maxHp;
-  // spiritBonus — прибавка фракции «Контур» (+2 к максимальному заряду); у остальных 0.
-  const maxSpirit = c.spiritBase + stats.intelligence * c.spiritPerIntelligence + faction.spiritBonus + bonus.maxSpirit;
+  const maxSpirit = c.spiritBase + stats.intelligence * c.spiritPerIntelligence + spiritBonus + bonus.maxSpirit;
 
   const critChance = clamp(
-    c.critBase + stats.intuition * c.critPerIntuition + bonus.critChance + faction.critBonus,
+    c.critBase + stats.intuition * c.critPerIntuition + bonus.critChance + critBonus,
     0,
     c.maxChance,
   );
@@ -122,7 +155,7 @@ export function recalcDerived(
     dodgeChance,
     parryChance,
     weaponMastery,
-    damageMultiplier: faction.damageMultiplier,
+    damageMultiplier,
   };
 }
 
@@ -227,6 +260,60 @@ export function createInitialState(faction: Faction, name: string, avatarIndex: 
   const locationExists = Boolean(LOCATION_BY_ID[STARTING_RESOURCES.startLocationId]);
   return {
     version: 2,
+    savedAt: now,
+    character,
+    inventory: inv,
+    equipment,
+    locationId: locationExists ? STARTING_RESOURCES.startLocationId : 'loc_shelter12',
+    travel: null,
+    gold: STARTING_RESOURCES.gold,
+    quests: [],
+    dungeon: null,
+    battle: null,
+    battleSource: 'location',
+    settings: { sound: true },
+  };
+}
+
+/** Новая игра #12 (схема v3): нейтрал без фракции, фракционных бонусов и способностей. */
+export function createStageAInitialState(
+  name: string,
+  avatarIndex: number,
+  now: number = Date.now(),
+): GameState {
+  const character: CharacterState = {
+    name: name.trim() || 'Безымянный',
+    faction: null,
+    hasSworn: false,
+    avatarIndex,
+    level: 1,
+    exp: 0,
+    stats: { ...STARTING_STATS },
+    freePoints: BALANCE.progression.pointsOnFirstLevel,
+    hp: 1,
+    spirit: 1,
+    hpUpdatedAt: now,
+  };
+
+  const equipment: EquipmentState = {};
+  const inv: InventoryItem[] = [];
+  let seq = 1;
+  const addEquip = (id: string, slot: 'weapon' | 'chest') => {
+    const def = getItemDef(id);
+    if (def) equipment[slot] = { ...def, uid: `it_${seq++}` };
+  };
+  addEquip(STARTING_RESOURCES.weaponId, 'weapon');
+  addEquip(STARTING_RESOURCES.armorId, 'chest');
+  const potion = getItemDef(STARTING_RESOURCES.potionId);
+  if (potion) inv.push({ ...potion, uid: `it_${seq++}` });
+
+  const derived = recalcDerived(character, equipment);
+  character.hp = derived.maxHp;
+  character.spirit = derived.maxSpirit;
+
+  const locationExists = Boolean(LOCATION_BY_ID[STARTING_RESOURCES.startLocationId]);
+  return {
+    version: 3,
     savedAt: now,
     character,
     inventory: inv,

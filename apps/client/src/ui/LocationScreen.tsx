@@ -2,11 +2,11 @@ import { useState } from 'react';
 import {
   BALANCE,
   CITY_BY_ID,
-  FACTIONS,
   LOCATION_BY_ID,
   NPC_BY_ID,
   NPC_ROLE_NAMES,
   QUEST_BY_ID,
+  factionConfig,
   levelRangeText,
 } from '@urba/shared';
 import type { EnemyDef, GameState, InventoryItem } from '@urba/shared';
@@ -26,6 +26,7 @@ interface Props {
   onClearError: () => void;
   onStartBattle: (enemy: EnemyDef) => void;
   onOpenInventory: () => void;
+  onOpenLore: () => void;
   onTalkNpc: (npcId: string) => void;
   onTravel: (toId: string) => void;
   onEnterDungeon: (dungeonId: string) => void;
@@ -50,6 +51,7 @@ export function LocationScreen({
   onClearError,
   onStartBattle,
   onOpenInventory,
+  onOpenLore,
   onTalkNpc,
   onTravel,
   onEnterDungeon,
@@ -65,7 +67,7 @@ export function LocationScreen({
   const loc = LOCATION_BY_ID[game.locationId] ?? LOCATION_BY_ID['loc_shelter12'];
   const city = loc.cityId ? CITY_BY_ID[loc.cityId] : undefined;
   const dungeons = locationDungeons(loc.id);
-  const faction = FACTIONS[game.character.faction];
+  const faction = factionConfig(game.character.faction);
 
   const travelling = Boolean(game.travel);
   const secondsLeft = travelRemaining(game);
@@ -285,7 +287,7 @@ export function LocationScreen({
           </div>
         </section>
 
-        <HeroPanel game={game} onOpenInventory={onOpenInventory} />
+        <HeroPanel game={game} onOpenInventory={onOpenInventory} onOpenLore={onOpenLore} />
 
         <QuestsPanel game={game} />
 

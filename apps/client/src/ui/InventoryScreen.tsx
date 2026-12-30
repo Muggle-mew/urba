@@ -4,11 +4,10 @@ import {
   ALL_ZONES,
   BALANCE,
   COMBO_BY_ID,
-  FACTIONS,
   PLAYER_SPRITE,
-  PLAYER_ABILITY_IDS,
   SLOT_NAMES,
   ZONE_NAMES,
+  factionConfig,
   getItemDef,
 } from '@urba/shared';
 import type { EquipSlot, GameState, InventoryItem, StatKey } from '@urba/shared';
@@ -21,6 +20,7 @@ import {
   unequipItem,
   upgradeItem,
   consumeItem,
+  getPlayerLoadout,
 } from '@urba/engine';
 import {
   STAT_KEYS,
@@ -29,6 +29,7 @@ import {
   buildUnequipComparisonRows,
   equipmentStatBonus,
   factionBonusLines,
+  factionStatBonus,
   formatChance,
   formatDamageRange,
   type ComparisonRow,
@@ -209,8 +210,9 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
   };
 
   const reqCheck = selected?.from === 'inv' && selectedItem ? checkRequirements(selectedItem, game) : null;
-  const equippedAbilities = PLAYER_ABILITY_IDS.map((id) => ABILITY_BY_ID[id]).filter(Boolean);
-  const comboList = Object.values(COMBO_BY_ID);
+  const loadout = getPlayerLoadout(game.character.level);
+  const equippedAbilities = loadout.abilities.map((id) => ABILITY_BY_ID[id]).filter(Boolean);
+  const comboList = loadout.combos.map((id) => COMBO_BY_ID[id]).filter(Boolean);
 
   return (
     <div className="inventory-screen">
@@ -241,7 +243,7 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
             <div className="hero-meta">
               <div className="hero-name">{game.character.name}</div>
               <div className="hero-faction">
-                {FACTIONS[game.character.faction].title} · уровень {game.character.level}
+                {factionConfig(game.character.faction).title} · уровень {game.character.level}
               </div>
               <div className={`inv-points ${game.character.freePoints > 0 ? 'has-points' : ''}`}>
                 {game.character.freePoints > 0 ? (
@@ -279,6 +281,7 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
           <div className="char-list">
             {STAT_KEYS.map((k) => {
               const bonus = equipmentStatBonus(game.character.stats, game.equipment, k);
+              const fbonus = factionStatBonus(game.character.faction, k);
               return (
               <div key={k} className="char-row inv-stat-row">
                 <span className="char-label">{statName(k)}</span>
@@ -289,6 +292,14 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
                     title={`База ${game.character.stats[k]}, экипировка ${bonus > 0 ? '+' : ''}${bonus}`}
                   >
                     {bonus > 0 ? `+ ${bonus}` : `− ${Math.abs(bonus)}`} от экипировки
+                  </span>
+                )}
+                {fbonus !== 0 && (
+                  <span
+                    className="stat-equip-bonus"
+                    title={`База ${game.character.stats[k]}, фракция ${fbonus > 0 ? '+' : ''}${fbonus}`}
+                  >
+                    {fbonus > 0 ? `+ ${fbonus}` : `− ${Math.abs(fbonus)}`} от фракции
                   </span>
                 )}
                 <button
@@ -377,21 +388,29 @@ export function InventoryScreen({ game, onChange, onBack }: Props) {
 
           <div className="section-title small">Изученные приёмы</div>
           <div className="ability-mini-list">
-            {equippedAbilities.map((a) => (
-              <div key={a.id} className="ability-mini">
-                <span>{a.name}</span>
-                <span className="muted">({a.spiritCost} ед. заряда)</span>
-              </div>
-            ))}
+            {equippedAbilities.length === 0 ? (
+              <div className="hint-text small">Навыки пока недоступны — только обычная атака.</div>
+            ) : (
+              equippedAbilities.map((a) => (
+                <div key={a.id} className="ability-mini">
+                  <span>{a.name}</span>
+                  <span className="muted">({a.spiritCost} ед. заряда)</span>
+                </div>
+              ))
+            )}
           </div>
           <div className="section-title small">Связки</div>
           <div className="ability-mini-list">
-            {comboList.map((c) => (
-              <div key={c.id} className="ability-mini">
-                <span>{c.name}</span>
-                <span className="muted">({c.spiritCost} ед. заряда)</span>
-              </div>
-            ))}
+            {comboList.length === 0 ? (
+              <div className="hint-text small">Связки пока недоступны.</div>
+            ) : (
+              comboList.map((c) => (
+                <div key={c.id} className="ability-mini">
+                  <span>{c.name}</span>
+                  <span className="muted">({c.spiritCost} ед. заряда)</span>
+                </div>
+              ))
+            )}
           </div>
         </section>
 

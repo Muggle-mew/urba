@@ -2,13 +2,14 @@
 // слоты снаряжения столбцами слева и справа (как в классических RPG). Наведение/фокус на слот
 // показывает плавающую подсказку: урон оружия, броня по зонам, бонусы, требования, качество.
 import { useState } from 'react';
-import { BALANCE, FACTIONS, PLAYER_SPRITE, SLOT_NAMES, ZONE_NAMES } from '@urba/shared';
+import { BALANCE, PLAYER_SPRITE, SLOT_NAMES, ZONE_NAMES, factionConfig } from '@urba/shared';
 import type { EquipSlot, GameState, ItemDef } from '@urba/shared';
 import { expForLevel, recalcDerived, statName } from '@urba/engine';
 import {
   STAT_KEYS,
   equipmentStatBonus,
   factionBonusLines,
+  factionStatBonus,
   formatChance,
   formatDamageRange,
   formatNumber,
@@ -100,6 +101,7 @@ function kindEmoji(item: ItemDef | undefined): string {
 interface Props {
   game: GameState;
   onOpenInventory: () => void;
+  onOpenLore: () => void;
 }
 
 interface TipState {
@@ -108,10 +110,10 @@ interface TipState {
   y: number;
 }
 
-export function HeroPanel({ game, onOpenInventory }: Props) {
+export function HeroPanel({ game, onOpenInventory, onOpenLore }: Props) {
   const [tip, setTip] = useState<TipState | null>(null);
   const derived = recalcDerived(game.character, game.equipment);
-  const faction = FACTIONS[game.character.faction];
+  const faction = factionConfig(game.character.faction);
   const expNeeded = expForLevel(game.character.level);
   const expPercent = Math.min(100, Math.round((game.character.exp / expNeeded) * 100));
   const hpPercent = Math.max(0, Math.min(100, (game.character.hp / derived.maxHp) * 100));
@@ -262,11 +264,12 @@ export function HeroPanel({ game, onOpenInventory }: Props) {
         {STAT_KEYS.map((key) => {
           const base = game.character.stats[key];
           const bonus = equipmentStatBonus(game.character.stats, game.equipment, key);
+          const fbonus = factionStatBonus(game.character.faction, key);
           return (
             <div
               key={key}
               className="quickstat"
-              title={`база ${base}, экипировка ${bonus >= 0 ? '+' : ''}${bonus}`}
+              title={`база ${base}, экипировка ${bonus >= 0 ? '+' : ''}${bonus}, фракция ${fbonus >= 0 ? '+' : ''}${fbonus}`}
             >
               <span>{statName(key)}</span>
               <b>
@@ -277,15 +280,26 @@ export function HeroPanel({ game, onOpenInventory }: Props) {
                     {bonus > 0 ? '+' : '−'} {Math.abs(bonus)}
                   </span>
                 )}
+                {fbonus !== 0 && (
+                  <span className="hero-stat-bonus" title="Бонус фракции">
+                    {' '}
+                    {fbonus > 0 ? '+' : '−'} {Math.abs(fbonus)}
+                  </span>
+                )}
               </b>
             </div>
           );
         })}
       </div>
 
-      <button type="button" className="btn btn-primary btn-wide hero-inv-btn" onClick={onOpenInventory}>
-        Инвентарь и снаряжение
-      </button>
+      <div className="hero-actions">
+        <button type="button" className="btn btn-primary btn-wide hero-inv-btn" onClick={onOpenInventory}>
+          Инвентарь и снаряжение
+        </button>
+        <button type="button" className="btn btn-ghost hero-lore-btn" onClick={onOpenLore} title="Открыть текст мира">
+          Лор
+        </button>
+      </div>
 
       {tip && tipItem && (
         <div

@@ -7,12 +7,17 @@ const start = {
   level: 11, locationId: ustav.locationId, gold: 0, factionId: null, hasSworn: false,
 } as const;
 
-it('каждый из пяти представителей достижим с возвратом, его ID свободен', () => {
+it('каждый из пяти представителей достижим с возвратом, его NPC заведён в данных', () => {
   expect(FACTION_REPS).toHaveLength(5);
   expect(new Set(FACTION_REPS.map(r => r.factionId)).size).toBe(5);
   expect(new Set(FACTION_REPS.map(r => r.npcId)).size).toBe(5);
   for (const rep of FACTION_REPS) {
-    expect(NPCS.some(n => n.id === rep.npcId)).toBe(false);
+    // #12, PR5: представители заведены в NPC и стоят в своей локации.
+    const npc = NPCS.find(n => n.id === rep.npcId);
+    expect(npc, rep.npcId).toBeTruthy();
+    expect(npc?.role).toBe('representative');
+    expect(npc?.locationId).toBe(rep.locationId);
+    expect(LOCATION_BY_ID[rep.locationId].npcs).toContain(rep.npcId);
     const seen = new Set([rep.locationId]);
     for (const id of seen) for (const edge of LOCATION_BY_ID[id].neighbors) seen.add(edge.id);
     for (const other of FACTION_REPS) expect(seen.has(other.locationId)).toBe(true);

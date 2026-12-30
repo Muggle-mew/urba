@@ -37,8 +37,13 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
   const [logOpen, setLogOpen] = useState<boolean>(() =>
     typeof window === 'undefined' ? true : window.innerWidth >= 820,
   );
+  // #12: в v3-бою доступны только открытые таблицей приёмы и связки. Пока она пуста —
+  // специальных действий нет (у v2-боёв поля playerCombos нет, доступны все связки).
+  const allowedCombos =
+    battle.playerCombos === undefined ? COMBOS : COMBOS.filter((c) => battle.playerCombos?.includes(c.id));
+  const hasSpecial = battle.player.abilities.length > 0 || allowedCombos.length > 0;
   // Мобильные вкладки боя: зоны / приёмы / журнал (на десктопе все секции видны сразу).
-  const [mobileTab, setMobileTab] = useState<MobileTab>('abilities');
+  const [mobileTab, setMobileTab] = useState<MobileTab>(hasSpecial ? 'abilities' : 'zones');
   const [shake, setShake] = useState<'player' | 'enemy' | null>(null);
   // Обучающая подсказка про блок/пробитие показывается до конца первого боя.
   const [tutorialHidden, setTutorialHidden] = useState(false);
@@ -207,7 +212,7 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
         </section>
 
         <nav className="battle-mobile-tabs" aria-label="Разделы боя">
-          {(['zones', 'abilities', 'journal'] as const).map((t) => (
+          {((['zones', 'abilities', 'journal'] as const).filter((t) => t !== 'abilities' || hasSpecial)).map((t) => (
             <button
               key={t}
               type="button"
@@ -365,6 +370,12 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
 
             <div className="battle-abilities">
               <div className="section-title mt">Приёмы</div>
+              {!hasSpecial && (
+                <p className="hint-text small battle-no-abilities">
+                  Навыки и связки пока недоступны — только обычная атака. Прогрессия способностей после 10-го уровня
+                  ещё не определена.
+                </p>
+              )}
               <div className="combo-list">
                 {playerAbilities.map((a) => {
                   const active = abilityId === a.id;
@@ -383,7 +394,7 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
                     </button>
                   );
                 })}
-                {COMBOS.map((c) => {
+                {allowedCombos.map((c) => {
                   const active = comboId === c.id;
                   const affordable = player.spirit >= c.spiritCost;
                   return (

@@ -3,7 +3,7 @@ import { SAVE_KEY, SAVE_VERSION } from '@urba/shared';
 import type { GameRepository, GameState } from '@urba/shared';
 import { migrate } from '@urba/engine';
 
-function browserStorage(): Storage | null {
+export function browserStorage(): Storage | null {
   try {
     if (typeof globalThis.localStorage === 'undefined') return null;
     return globalThis.localStorage;

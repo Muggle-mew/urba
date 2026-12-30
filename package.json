@@ -10,6 +10,7 @@
     "test": "vitest run --pool=threads",
     "research:combat": "node scripts/run-combat-research.mjs",
     "lint": "oxlint apps packages",
+    "lore:generate": "node scripts/generate-lore.mjs",
     "e2e": "node scripts/e2e.mjs"
   },
   "devDependencies": {

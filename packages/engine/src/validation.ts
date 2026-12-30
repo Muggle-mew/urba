@@ -1,5 +1,11 @@
 // Валидация сохранения (validateSave) и миграция старых форматов.
-import { LOCATION_BY_ID, SAVE_KEY, SAVE_VERSION } from '@urba/shared';
+import {
+  LOCATION_BY_ID,
+  SAVE_KEY,
+  SAVE_VERSION,
+  STAGE_A_SAVE_VERSION,
+  isStageAFaction,
+} from '@urba/shared';
 import type { DungeonState, Faction, GameState, TravelState } from '@urba/shared';
 
 export { SAVE_KEY, SAVE_VERSION };
@@ -23,6 +29,19 @@ export function validateSave(raw: unknown): raw is GameState {
 
 /** Исторический алиас validateSave. */
 export const validateState = validateSave;
+
+/**
+ * Проверка сохранения нового профиля #12 (v3). Старые v1/v2 сюда не подходят:
+ * перенос старых героев не выполняется. Старый ключ читает прежняя версия.
+ */
+export function validateStageASave(raw: unknown): raw is GameState {
+  if (!validateSave(raw)) return false;
+  if (raw.version !== STAGE_A_SAVE_VERSION) return false;
+  const ch = raw.character;
+  if (!(ch.faction === null || isStageAFaction(ch.faction))) return false;
+  if (typeof ch.hasSworn !== 'boolean') return false;
+  return true;
+}
 
 // ---------- Миграция v1 (прототип, старый сеттинг) → v2 ----------
 

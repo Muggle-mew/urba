@@ -2,14 +2,21 @@
 // подписи бонусов фракции, предпросмотр вложения очка и сравнение предметов.
 // Используется в InventoryScreen, HeroPanel, CreateScreen и NpcDialogScreen,
 // чтобы одни и те же значения выглядели одинаково на всех экранах.
-import { ALL_ZONES, BALANCE, FACTIONS, ZONE_NAMES } from '@urba/shared';
+import {
+  ALL_ZONES,
+  BALANCE,
+  ZONE_NAMES,
+  factionConfig,
+  factionGenitive,
+  stageAStatBonus,
+} from '@urba/shared';
 import type {
   CharacterState,
   CharacterStats,
   DerivedStats,
   EquipSlot,
   EquipmentState,
-  Faction,
+  FactionRef,
   GameState,
   InventoryItem,
   ItemDef,
@@ -26,15 +33,6 @@ const STAT_BONUS_LABELS: Record<StatKey, string> = {
   dexterity: 'ловкость',
   intuition: 'интуиция',
   intelligence: 'интеллект',
-};
-
-/** Родительный падеж названия фракции: «бонус Пепла +10%». */
-const FACTION_GENITIVE: Record<Faction, string> = {
-  ark: 'Ковчега',
-  ash: 'Пепла',
-  rusted: 'Ржавых',
-  anarchy: 'Анархии',
-  circuit: 'Контура',
 };
 
 function clamp(value: number, min: number, max: number): number {
@@ -79,19 +77,26 @@ export function equipmentStatBonus(stats: CharacterStats, equipment: EquipmentSt
   return total[stat] - stats[stat];
 }
 
+/** Прибавка к характеристике от новой фракции (#12); у нейтрала и старых ID — 0. */
+export function factionStatBonus(faction: FactionRef | undefined, stat: StatKey): number {
+  return stageAStatBonus(faction)[stat];
+}
+
 /**
  * Строки о фракционных бонусах, которые не видны в самих характеристиках:
  * — Пепел: «Базовый урон 5.5–11 · бонус Пепла +10%» (урон в derived — до фракционного множителя);
  * — Ржавые: «Крит 7.0% → 22.0% (+15 п.п.)» (база = итог минус critBonus, с зажимом);
  * — Ковчег/Контур/Анархия: прибавки к HP/заряду и стартовым характеристикам.
+ * Для нейтрала и новых фракций #12 работает тот же расчёт по factionConfig.
  */
-export function factionBonusLines(faction: Faction, derived: DerivedStats): string[] {
-  const cfg = FACTIONS[faction];
+export function factionBonusLines(faction: FactionRef | undefined, derived: DerivedStats): string[] {
+  const cfg = factionConfig(faction);
   const lines: string[] = [];
+  const genitive = factionGenitive(faction);
 
   if (cfg.damageMultiplier !== 1) {
     lines.push(
-      `Базовый урон ${formatDamageRange(derived.minDamage, derived.maxDamage)} · бонус ${FACTION_GENITIVE[faction]} ${formatPercentBonus(cfg.damageMultiplier - 1)}`,
+      `Базовый урон ${formatDamageRange(derived.minDamage, derived.maxDamage)} · бонус ${genitive} ${formatPercentBonus(cfg.damageMultiplier - 1)}`,
     );
   }
   if (cfg.critBonus !== 0) {

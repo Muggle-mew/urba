@@ -32,23 +32,27 @@ import {
   resolveTurn,
   startTravel,
 } from '@urba/engine';
-import { APP_CONFIG } from '../config/appConfig';
-import { createGameRepository } from '../repositories';
+import { createStageAGameRepository, hasLegacySave } from '../repositories';
 import { BattleScreen } from './BattleScreen';
 import { CityScreen } from './CityScreen';
 import { CreateScreen } from './CreateScreen';
 import { DungeonScreen } from './DungeonScreen';
 import { InventoryScreen } from './InventoryScreen';
 import { LocationScreen } from './LocationScreen';
+import { LoreScreen } from './LoreScreen';
 import { NpcDialogScreen } from './NpcDialogScreen';
+import { StartWarning } from './StartWarning';
 import { WorldMapScreen } from './WorldMapScreen';
 import { playSound } from './sound';
 
-type Screen = 'create' | 'location' | 'battle' | 'inventory' | 'npc' | 'dungeon' | 'map' | 'city';
+type Screen = 'create' | 'location' | 'battle' | 'inventory' | 'npc' | 'dungeon' | 'map' | 'city' | 'lore';
 type BattleSource = 'location' | 'dungeon';
 
-/** Репозиторий выбирается по конфигу (пока всегда Local). Клиент работает только через интерфейс. */
-const repository = createGameRepository(APP_CONFIG.repository);
+/**
+ * #12: новый профиль под отдельным ключом. Старое сохранение (urba-save) не читается
+ * и не изменяется — оно остаётся для отката на прежнюю версию.
+ */
+const repository = createStageAGameRepository();
 
 let uidCounter = 0;
 function nextUid(): string {
@@ -80,6 +84,8 @@ export interface BattleSummary {
 export default function App() {
   const [game, setGame] = useState<GameState | null>(null);
   const [ready, setReady] = useState(false);
+  /** Предупреждение о новом старте, если найден профиль прежней версии. */
+  const [legacyNotice, setLegacyNotice] = useState<'none' | 'warning' | 'declined'>('none');
   const [screen, setScreen] = useState<Screen>('create');
   const [battle, setBattle] = useState<BattleState | null>(null);
   const [battleSource, setBattleSource] = useState<BattleSource>('location');
@@ -89,10 +95,13 @@ export default function App() {
   const [activeNpcId, setActiveNpcId] = useState<string | null>(null);
   const [mapSelected, setMapSelected] = useState<string>('');
   const [cityId, setCityId] = useState<string | null>(null);
+  /** Куда вернуться с экрана «Лор»: на карту или на локацию (панель героя). */
+  const [loreReturn, setLoreReturn] = useState<'location' | 'map'>('location');
 
   // Загрузка через GameRepository (асинхронный интерфейс — задел под RemoteGameRepository).
   useEffect(() => {
     let cancelled = false;
+    const legacy = hasLegacySave();
     repository
       .load()
       .then((loaded) => {
@@ -104,8 +113,13 @@ export default function App() {
           setBattle(prepared.battle);
           setBattleSource(prepared.battleSource ?? 'location');
           setScreen('battle');
+        } else if (prepared) {
+          setScreen(prepared.dungeon ? 'dungeon' : 'location');
+        } else if (legacy) {
+          // Старый герой не переносится: сначала спрашиваем, начинать ли новую версию.
+          setLegacyNotice('warning');
         } else {
-          setScreen(prepared ? (prepared.dungeon ? 'dungeon' : 'location') : 'create');
+          setScreen('create');
         }
         setReady(true);
       })
@@ -122,7 +136,9 @@ export default function App() {
   const commit = useCallback((next: GameState) => {
     const stamped = { ...next, savedAt: Date.now() };
     setGame(stamped);
-    void repository.save(stamped);
+    void repository.save(stamped).catch((e) => {
+      setError(e instanceof Error ? e.message : 'Не удалось сохранить игру.');
+    });
   }, []);
 
   // Тикер: раз в секунду завершает переход, начисляет восстановление HP и сохраняет состояние.
@@ -147,8 +163,17 @@ export default function App() {
     return () => clearInterval(id);
   }, [game, screen, commit, ready]);
 
-  const handleCreated = (state: GameState) => {
-    commit(state);
+  const handleCreated = async (state: GameState) => {
+    setError(null);
+    const stamped = { ...state, savedAt: Date.now() };
+    try {
+      await repository.save(stamped);
+    } catch (e) {
+      // Новый профиль не создан: остаёмся на экране создания и показываем причину.
+      setError(e instanceof Error ? e.message : 'Не удалось сохранить игру.');
+      return;
+    }
+    setGame(stamped);
     setScreen('location');
     setBanner('Добро пожаловать в пустошь! Загляните в инвентарь и примерьте снаряжение.');
   };
@@ -412,6 +437,12 @@ export default function App() {
     setScreen('city');
   };
 
+  const handleOpenLore = (from: 'location' | 'map') => {
+    setLoreReturn(from);
+    setError(null);
+    setScreen('lore');
+  };
+
   const handleCityGoToLocation = (locationId: string) => {
     if (!game) return;
     if (locationId === game.locationId) {
@@ -435,6 +466,7 @@ export default function App() {
     setBanner(null);
     setError(null);
     setCityId(null);
+    setLegacyNotice('none');
   };
 
   if (!ready) {
@@ -446,8 +478,28 @@ export default function App() {
     );
   }
 
+  if (legacyNotice !== 'none') {
+    return (
+      <StartWarning
+        declined={legacyNotice === 'declined'}
+        onConfirm={() => {
+          setLegacyNotice('none');
+          setScreen('create');
+        }}
+        onDecline={() => setLegacyNotice('declined')}
+      />
+    );
+  }
+
   if (screen === 'create' || !game) {
-    return <CreateScreen onCreated={handleCreated} onReset={handleReset} hasSave={Boolean(game)} />;
+    return (
+      <CreateScreen
+        onCreated={handleCreated}
+        onReset={handleReset}
+        hasSave={Boolean(game)}
+        saveError={error}
+      />
+    );
   }
 
   if (screen === 'battle' && battle) {
@@ -471,6 +523,11 @@ export default function App() {
         onBack={() => setScreen('location')}
       />
     );
+  }
+
+  if (screen === 'lore') {
+    // Возврат — в исходное представление: на карту или на локацию (панель героя).
+    return <LoreScreen onClose={() => setScreen(loreReturn)} />;
   }
 
   if (screen === 'dungeon' && game.dungeon) {
@@ -504,6 +561,7 @@ export default function App() {
         onOpenCity={handleOpenCity}
         onBack={() => setScreen('location')}
         onOpenInventory={() => setScreen('inventory')}
+        onOpenLore={() => handleOpenLore('map')}
         onDismissBanner={() => setBanner(null)}
         onClearError={() => setError(null)}
       />
@@ -560,6 +618,7 @@ export default function App() {
       enemyById={(id) => ENEMY_BY_ID[id]}
       onStartBattle={handleStartBattle}
       onOpenInventory={() => setScreen('inventory')}
+      onOpenLore={() => handleOpenLore('location')}
       onTalkNpc={handleTalkNpc}
       onTravel={handleTravel}
       onEnterDungeon={handleEnterDungeon}

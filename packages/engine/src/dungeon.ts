@@ -3,7 +3,7 @@
 import { BALANCE, DUNGEON_BY_ID, ENEMY_BY_ID, getItemDef } from '@urba/shared';
 import type { DungeonDef, DungeonRoomDef, DungeonState, GameState, Rng } from '@urba/shared';
 import { addItemById } from './inventory';
-import { recalcDerived, totalStats } from './progression';
+import { effectiveStats, recalcDerived } from './progression';
 
 export interface DungeonResult {
   state: GameState;
@@ -169,7 +169,7 @@ export function resolveHazard(state: GameState, rng: Rng): DungeonResult {
   if (d.resolved.includes(key)) return { state, ok: false, error: 'Ловушка уже пройдена' };
 
   const cfg = BALANCE.dungeon;
-  const stats = totalStats(state.character.stats, state.equipment);
+  const stats = effectiveStats(state.character, state.equipment);
   const dodgeChance = Math.min(0.95, cfg.hazardDodgeBase + stats.dexterity * cfg.hazardDodgePerDex);
   const dodged = rng.chance(dodgeChance);
   const derived = recalcDerived(state.character, state.equipment);

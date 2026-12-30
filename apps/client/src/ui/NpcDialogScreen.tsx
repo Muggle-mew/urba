@@ -1,20 +1,41 @@
-import { useState } from 'react';
-import { NPC_ROLE_NAMES, QUESTS, getItemDef } from '@urba/shared';
-import type { GameState, NpcDef } from '@urba/shared';
+import { useRef, useState } from 'react';
+import {
+  FACTION_REPS,
+  LOCATION_BY_ID,
+  NPC_BY_ID,
+  NPC_ROLE_NAMES,
+  OATH_RULES,
+  QUESTS,
+  STAGE_A_FACTIONS,
+  factionConfig,
+  getItemDef,
+  isStageAFaction,
+} from '@urba/shared';
+import type { FactionId, GameState, NpcDef } from '@urba/shared';
 import {
   acceptQuest,
+  applyOath,
   buyItem,
   completeQuest,
+  effectiveStats,
   getQuestState,
   healAtHealer,
   healerCost,
   questProgress,
   questRewardOptions,
+  quoteOathForGame,
   recalcDerived,
   sellItem,
+  statName,
 } from '@urba/engine';
 import { playSound } from './sound';
-import { buildComparisonRows, itemEffectLines } from './statFormat';
+import {
+  buildComparisonRows,
+  formatChance,
+  formatDamageRange,
+  formatNumber,
+  itemEffectLines,
+} from './statFormat';
 import './stats.css';
 
 interface Props {
@@ -24,13 +45,73 @@ interface Props {
   onBack: () => void;
 }
 
-type Tab = 'talk' | 'trade' | 'quests' | 'heal';
+type Tab = 'talk' | 'trade' | 'quests' | 'heal' | 'oath';
+
+type OathAction = 'enter' | 'exit';
+
+const OATH_ERROR_TEXT: Record<string, string> = {
+  legacy: 'Старый профиль не участвует в новой системе присяги.',
+  level: `Присяга доступна с ${OATH_RULES.minLevel}-го уровня.`,
+  representative: 'Здесь нельзя оформить присягу: нужен представитель выбранной фракции в его локации.',
+  'leave-first': 'Герой уже состоит в другой фракции. Сначала выйдите из неё у своего представителя.',
+  gold: 'Не хватает крышек на присягу.',
+  travel: 'Сначала завершите переход.',
+  battle: 'Нельзя присягать во время боя.',
+  intent: 'Действие уже выполнено или устарело. Закройте подтверждение и проверьте состояние.',
+};
+
+function oathErrorText(code: string): string {
+  return OATH_ERROR_TEXT[code] ?? 'Не удалось оформить присягу.';
+}
+
+interface OathChange {
+  label: string;
+  before: string;
+  after: string;
+}
+
+/** Предпросмотр изменения характеристик при входе в фракцию или выходе из неё. */
+function oathChanges(game: GameState, nextFaction: FactionId | null): OathChange[] {
+  const nextCharacter = { ...game.character, faction: nextFaction, hasSworn: true };
+  const before = recalcDerived(game.character, game.equipment);
+  const after = recalcDerived(nextCharacter, game.equipment);
+  const statsBefore = effectiveStats(game.character, game.equipment);
+  const statsAfter = effectiveStats(nextCharacter, game.equipment);
+  const rows: OathChange[] = [];
+  const add = (label: string, a: number, b: number, format: (v: number) => string) => {
+    const from = format(a);
+    const to = format(b);
+    if (from !== to) rows.push({ label, before: from, after: to });
+  };
+  add(statName('strength'), statsBefore.strength, statsAfter.strength, formatNumber);
+  add(statName('dexterity'), statsBefore.dexterity, statsAfter.dexterity, formatNumber);
+  add(statName('intelligence'), statsBefore.intelligence, statsAfter.intelligence, formatNumber);
+  add('Здоровье', before.maxHp, after.maxHp, formatNumber);
+  add('Заряд', before.maxSpirit, after.maxSpirit, formatNumber);
+  const damageBefore = formatDamageRange(before.minDamage, before.maxDamage);
+  const damageAfter = formatDamageRange(after.minDamage, after.maxDamage);
+  if (damageBefore !== damageAfter) rows.push({ label: 'Урон', before: damageBefore, after: damageAfter });
+  add('Множитель урона', before.damageMultiplier, after.damageMultiplier, formatNumber);
+  add('Крит', before.critChance, after.critChance, formatChance);
+  add('Уклонение', before.dodgeChance, after.dodgeChance, formatChance);
+  add('Парирование', before.parryChance, after.parryChance, formatChance);
+  return rows;
+}
 
 export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
   const [tab, setTab] = useState<Tab>(
-    npc.role === 'trader' ? 'trade' : npc.role === 'healer' ? 'heal' : 'quests',
+    npc.role === 'trader'
+      ? 'trade'
+      : npc.role === 'healer'
+        ? 'heal'
+        : npc.role === 'representative'
+          ? 'oath'
+          : 'quests',
   );
   const [flash, setFlash] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<OathAction | null>(null);
+  const [busy, setBusy] = useState(false);
+  const applyingRef = useRef(false);
   const sound = game.settings.sound;
 
   const handleBuy = (itemId: string) => {
@@ -100,6 +181,65 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
   const npcQuests = QUESTS.filter((q) => q.npcId === npc.id);
   const sellable = game.inventory.filter((i) => i.sellPrice > 0);
 
+  // ---------- Присяга (#12, PR5) ----------
+  const rep = FACTION_REPS.find((r) => r.npcId === npc.id);
+  const repFaction = rep ? STAGE_A_FACTIONS[rep.factionId] : undefined;
+  const quote = rep ? quoteOathForGame(game, npc.id) : null;
+  const currentDef = factionConfig(game.character.faction);
+  const currentIsNewOrNull = game.character.faction === null || isStageAFaction(game.character.faction);
+  const isMemberOfThis = Boolean(rep && game.character.faction === rep.factionId);
+  const hasOtherFaction = Boolean(rep && isStageAFaction(game.character.faction) && game.character.faction !== rep.factionId);
+  const oathLevelOk = game.character.level >= OATH_RULES.minLevel;
+  const intendedAction: OathAction | null =
+    !rep || !currentIsNewOrNull || !oathLevelOk || hasOtherFaction
+      ? null
+      : isMemberOfThis
+        ? 'exit'
+        : 'enter';
+  const intendedCost =
+    intendedAction === 'exit'
+      ? OATH_RULES.exitCost
+      : intendedAction === 'enter'
+        ? game.character.hasSworn
+          ? OATH_RULES.reentryCost
+          : 0
+        : 0;
+  const nextFaction: FactionId | null =
+    intendedAction === 'enter' && rep ? rep.factionId : null;
+  const changes = rep && intendedAction ? oathChanges(game, nextFaction) : [];
+  const affordable = game.gold >= intendedCost;
+  const canConfirm = Boolean(
+    intendedAction && quote?.ok && quote.action === intendedAction && affordable,
+  );
+  const ownRep = hasOtherFaction
+    ? FACTION_REPS.find((r) => r.factionId === game.character.faction)
+    : undefined;
+  const ownRepLabel = ownRep
+    ? `${NPC_BY_ID[ownRep.npcId]?.name ?? ownRep.npcId} в «${LOCATION_BY_ID[ownRep.locationId]?.name ?? ownRep.locationId}»`
+    : '';
+
+  const handleOathConfirm = () => {
+    if (!rep || !intendedAction || applyingRef.current) return;
+    applyingRef.current = true;
+    setBusy(true);
+    const res = applyOath(game, npc.id, { action: intendedAction, factionId: rep.factionId });
+    if (res.ok) {
+      onChange(res.state);
+      if (intendedAction === 'enter') {
+        playSound('levelup', sound);
+        setFlash(`Присяга принесена: фракция «${repFaction?.title ?? rep.factionId}». Бонусы уже действуют.`);
+      } else {
+        playSound('buy', sound);
+        setFlash(`Вы вышли из фракции «${repFaction?.title ?? rep.factionId}» и стали нейтралом. Бонусы сняты.`);
+      }
+    } else {
+      setFlash(oathErrorText(res.error ?? 'legacy'));
+    }
+    setConfirmAction(null);
+    setBusy(false);
+    applyingRef.current = false;
+  };
+
   return (
     <div className="game-shell npc-shell">
       <header className="top-bar">
@@ -123,6 +263,8 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
               '🧔'
             ) : npc.role === 'healer' ? (
               '🌿'
+            ) : npc.role === 'representative' ? (
+              '🤝'
             ) : (
               '👴'
             )}
@@ -162,6 +304,15 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
               onClick={() => setTab('heal')}
             >
               Лечение
+            </button>
+          )}
+          {npc.role === 'representative' && (
+            <button
+              type="button"
+              className={`btn ${tab === 'oath' ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => setTab('oath')}
+            >
+              Присяга
             </button>
           )}
         </nav>
@@ -268,9 +419,166 @@ export function NpcDialogScreen({ game, npc, onChange, onBack }: Props) {
           </div>
         )}
 
+        {npc.role === 'representative' && rep && repFaction && tab === 'oath' && (
+          <section className="npc-panel oath-panel" aria-label={`Присяга: ${repFaction.title}`}>
+            <h2 className="section-title">Присяга · {repFaction.title}</h2>
+            <p className="hint-text oath-status">
+              Сейчас: <b>{currentDef.title}</b> · уровень {game.character.level} · крышек {game.gold}.
+            </p>
+            <p className="hint-text small">
+              Присяга доступна с {OATH_RULES.minLevel}-го уровня и только у представителя выбранной фракции.
+              Первый вход бесплатный; выход у своего представителя — {OATH_RULES.exitCost} крышек; повторный вход —{' '}
+              {OATH_RULES.reentryCost} крышек, даже в прежнюю фракцию. Присяга не обязательна.
+            </p>
+            <p className="hint-text small oath-bonus-line">{repFaction.description}</p>
+
+            {game.character.faction !== null && !isStageAFaction(game.character.faction) ? (
+              <div className="oath-blocked">
+                <p>{oathErrorText('legacy')}</p>
+              </div>
+            ) : !oathLevelOk ? (
+              <div className="oath-blocked">
+                <p>
+                  Присяга откроется на {OATH_RULES.minLevel}-м уровне. Сейчас у героя {game.character.level}-й — до
+                  этого он остаётся нейтралом.
+                </p>
+              </div>
+            ) : hasOtherFaction ? (
+              <div className="oath-blocked">
+                <p>
+                  Герой уже состоит во фракции «{currentDef.title}». Сначала выйдите из неё у своего представителя:{' '}
+                  {ownRepLabel}.
+                </p>
+                <p className="hint-text small">
+                  После выхода герой станет нейтралом, а вступление во фракцию «{repFaction.title}» будет стоить{' '}
+                  {OATH_RULES.reentryCost} крышек.
+                </p>
+              </div>
+            ) : intendedAction ? (
+              <>
+                <div className="oath-offer">
+                  <div className="oath-offer-title">
+                    {intendedAction === 'enter'
+                      ? `Присяга фракции «${repFaction.title}»`
+                      : `Выход из фракции «${repFaction.title}»`}
+                  </div>
+                  <div className="oath-price">
+                    Цена:{' '}
+                    {intendedCost === 0
+                      ? 'бесплатно — первый вход'
+                      : `${intendedCost} крышек`}
+                  </div>
+                  <p className="hint-text small">
+                    {intendedAction === 'enter'
+                      ? 'Бонусы фракции начнут действовать сразу после присяги.'
+                      : 'Бонусы фракции снимутся. Вложенные очки характеристик и экипировка сохранятся.'}
+                  </p>
+                  <div className="oath-preview" aria-label="Изменение характеристик">
+                    <div className="oath-preview-title">Что изменится</div>
+                    {changes.length > 0 ? (
+                      <div className="oath-changes">
+                        {changes.map((row) => (
+                          <div key={row.label} className="oath-change">
+                            <span className="oath-change-label">{row.label}</span>
+                            <span className="oath-change-values">
+                              {row.before} → {row.after}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="hint-text small">Характеристики не изменятся.</div>
+                    )}
+                  </div>
+                </div>
+
+                {confirmAction === intendedAction && canConfirm ? (
+                  <div className="oath-confirm" role="group" aria-label="Подтверждение присяги">
+                    <p className="oath-confirm-text">
+                      {intendedAction === 'enter'
+                        ? `Подтвердите присягу фракции «${repFaction.title}».`
+                        : `Подтвердите выход из фракции «${repFaction.title}».`}{' '}
+                      {intendedCost > 0 ? `Стоимость — ${intendedCost} крышек.` : 'Бесплатно.'}
+                    </p>
+                    <div className="oath-actions">
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={busy}
+                        onClick={handleOathConfirm}
+                      >
+                        {intendedAction === 'enter' ? 'Подтвердить присягу' : 'Подтвердить выход'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        disabled={busy}
+                        onClick={() => setConfirmAction(null)}
+                      >
+                        Отмена
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="oath-actions">
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={!affordable || !quote?.ok}
+                      onClick={() => setConfirmAction(intendedAction)}
+                    >
+                      {intendedAction === 'enter'
+                        ? intendedCost === 0
+                          ? `Присягнуть фракции «${repFaction.title}» · бесплатно`
+                          : `Присягнуть фракции «${repFaction.title}» · ${intendedCost} крышек`
+                        : `Выйти из фракции «${repFaction.title}» · ${intendedCost} крышек`}
+                    </button>
+                  </div>
+                )}
+                {!affordable && (
+                  <div className="oath-warning" role="alert">
+                    Не хватает {intendedCost - game.gold} крышек. Нужно {intendedCost}.
+                  </div>
+                )}
+                {quote && !quote.ok && quote.reason !== 'gold' && (
+                  <div className="oath-warning" role="alert">{oathErrorText(quote.reason)}</div>
+                )}
+              </>
+            ) : (
+              <div className="oath-blocked">
+                <p>{quote && !quote.ok ? oathErrorText(quote.reason) : 'Присяга сейчас недоступна.'}</p>
+              </div>
+            )}
+          </section>
+        )}
+
         {(npc.role === 'quest' || (npc.role === 'healer' && tab === 'quests')) && (
           <section className="npc-panel">
             <h2 className="section-title">Задания смотрителя</h2>
+            {npc.id === 'npc_overseer' && (
+              <div className="oath-note" role="note">
+                <div className="oath-note-title">Присяга</div>
+                {game.character.faction === null ? (
+                  game.character.level < OATH_RULES.minLevel ? (
+                    <p className="hint-text small">
+                      Присяга откроется на {OATH_RULES.minLevel}-м уровне: до этого герой остаётся нейтралом. Сейчас у
+                      героя {game.character.level}-й уровень.
+                    </p>
+                  ) : (
+                    <p className="hint-text small">
+                      Теперь можно добровольно присягнуть одной из пяти фракций. Представители ждут в своих локациях:
+                      Устав — Убежище 12, Пепел — Соль, Анархия — Соляной тракт, Контур — Кузня, Осколки — Руины
+                      Старого города. Первый вход бесплатный; присяга не обязательна.
+                    </p>
+                  )
+                ) : (
+                  <p className="hint-text small">
+                    Герой уже в «{currentDef.title}». Сменить сторону можно через представителей: выход и повторный
+                    вход стоят по {OATH_RULES.exitCost} крышек.
+                  </p>
+                )}
+              </div>
+            )}
             {npc.role === 'healer' && (
               <p className="hint-text">
                 Сейчас у смотрителя нет новых поручений для вас. Загляните позже — пустошь не ждёт.
