@@ -9,7 +9,7 @@ import {
 } from '@urba/shared';
 import type { GameState } from '@urba/shared';
 import { worldGetQuestState, worldQuestProgress, worldQuestTargetLocations } from '@urba/engine';
-import { permitText } from './worldDisplay';
+import { activeQuestsText, goldText, npcDativeName, permitText } from './worldDisplay';
 
 interface Props {
   game: GameState;
@@ -47,7 +47,9 @@ export function WorldQuestsPanel({ game }: Props) {
     <section className="quests-panel" aria-label="Задания">
       <div className="panel-head">
         <h2 className="section-title">Задания</h2>
-        <span className="tag tag-muted">{active.length} активных</span>
+        <span className="tag tag-muted" data-active-quests>
+          {activeQuestsText(active.length)}
+        </span>
       </div>
       {sorted.length === 0 && (
         <p className="hint-text small quests-empty">
@@ -62,6 +64,9 @@ export function WorldQuestsPanel({ game }: Props) {
           const progress = worldQuestProgress(game, qs.id);
           const ready = qs.status === 'completed';
           const pct = Math.max(0, Math.min(100, Math.round((progress / Math.max(1, def.count)) * 100)));
+          const questGiver = WORLD21_NPC_BY_ID[def.npcId];
+          const questGiverLocation = questGiver ? WORLD21_LOCATION_BY_ID[questGiver.locationId] : undefined;
+          const turnInText = `${questGiver?.name ?? def.npcId}${questGiverLocation ? `, ${questGiverLocation.name}` : ''}`;
           // Подсказка не отправляет героя 1-го уровня в Кузню: оставляем только узлы, до которых он уже дорос.
           const targets = worldQuestTargetLocations(game, qs.id)
             .filter((id) => (WORLD21_LOCATION_BY_ID[id]?.levelRange[0] ?? 1) <= Math.max(1, game.character.level + 2))
@@ -69,15 +74,27 @@ export function WorldQuestsPanel({ game }: Props) {
           const targetText = targets.length > 0 ? targets.join(' · ') : def.type === 'post' && def.actionLocationId ? locationLabel(def.actionLocationId) : '';
           return (
             <li key={qs.id}>
-              <button type="button" className={`quest-row-btn${ready ? ' ready' : ''}`} onClick={() => setOpenId(qs.id)}>
+              <button
+                type="button"
+                className={`quest-row-btn${ready ? ' ready' : ''}`}
+                data-quest-id={qs.id}
+                data-quest-ready={ready ? 'true' : 'false'}
+                onClick={() => setOpenId(qs.id)}
+              >
                 <span className="quest-row-main">
                   <span className="quest-row-title">
                     {def.title} <span className="quest-code">{def.code}</span>
                   </span>
                   <span className="quest-row-sub">
-                    {ready ? 'Готово к сдаче' : 'В работе'} · {WORLD21_NPC_BY_ID[def.npcId]?.name ?? def.npcId}
+                    {ready ? 'Готово к сдаче' : `В работе · ${questGiver?.name ?? def.npcId}`}
                   </span>
-                  {targetText && <span className="quest-row-sub quest-targets-line">Где: {targetText}</span>}
+                  {ready ? (
+                    <span className="quest-row-sub quest-targets-line" data-quest-turnin={qs.id}>
+                      Сдать: {turnInText}
+                    </span>
+                  ) : targetText ? (
+                    <span className="quest-row-sub quest-targets-line">Где: {targetText}</span>
+                  ) : null}
                 </span>
                 <span className="quest-progress-wrap">
                   <span className="quest-progress-num">
@@ -96,7 +113,11 @@ export function WorldQuestsPanel({ game }: Props) {
 
       {openDef && openState && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={`Задание: ${openDef.title}`}>
-          <div className="modal-card quest-modal">
+          <div
+            className="modal-card quest-modal"
+            data-quest-modal={openDef.id}
+            data-quest-modal-ready={openState.status === 'completed' ? 'true' : 'false'}
+          >
             <button type="button" className="modal-close" aria-label="Закрыть задание" onClick={() => setOpenId(null)}>
               ×
             </button>
@@ -142,7 +163,7 @@ export function WorldQuestsPanel({ game }: Props) {
               </div>
             )}
             <div className="quest-modal-line">
-              Награда: {openDef.rewards.exp} опыта, {openDef.rewards.gold} крышек
+              Награда: {openDef.rewards.exp} опыта, {goldText(openDef.rewards.gold)}
               {openDef.rewards.itemId ? `, «${getWorldItemDef(openDef.rewards.itemId)?.name ?? openDef.rewards.itemId}»` : ''}
               {openDef.grantsPermit ? `, ${permitText([openDef.grantsPermit])}` : ''}.
             </div>
@@ -157,11 +178,11 @@ export function WorldQuestsPanel({ game }: Props) {
                 подождёт, а задание можно сдать позже.
               </div>
             )}
-            <div className="hint-text small">
+            <div className="hint-text small" data-quest-hint={openState.status === 'completed' ? 'ready' : 'active'}>
               {openState.status === 'completed'
                 ? openDef.type === 'post'
                   ? 'Выполните действие на посту в указанной локации.'
-                  : `Вернитесь к ${giver?.name ?? 'выдавшему NPC'} и сдайте задание.`
+                  : `Вернитесь к ${npcDativeName(giver?.id ?? openDef.npcId, giver?.name)} и сдайте задание.`
                 : 'Прогресс сохраняется. Сдавать задание нужно у выдавшего NPC (кроме постов О6/С6).'}
             </div>
             <div className="modal-actions">
