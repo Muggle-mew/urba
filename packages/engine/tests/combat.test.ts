@@ -4,6 +4,7 @@ import type { AttackZone, GameState, Rng } from '@urba/shared';
 import {
   aiChooseAction,
   applyDefeat,
+  armorForAggressive,
   battleEngine,
   createBattle,
   createInitialState,
@@ -33,6 +34,24 @@ function guaranteedRng(): Rng {
     next: () => 0.5,
     int: (min, max) => Math.max(min, max),
     chance: (p) => p > 0.5,
+  };
+}
+
+/** RNG, где вероятностный ИИ выбирает предпочтительную ветку (p ≥ 0.65), прочие шансы — нет. */
+function aiPreferredRng(): Rng {
+  return {
+    next: () => 0.5,
+    int: (min, max) => Math.max(min, max),
+    chance: (p) => p >= BALANCE.combat.tacticalDefenseRepeatChance,
+  };
+}
+
+/** RNG, где вероятностный ИИ уходит в случайную ветку (p = 0.65 не срабатывает), int — максимум. */
+function aiFallbackRng(): Rng {
+  return {
+    next: () => 0.5,
+    int: (min, max) => Math.max(min, max),
+    chance: () => false,
   };
 }
 
@@ -126,18 +145,184 @@ describe('боевая система (battleEngine)', () => {
     expect(battle.enemy.effects.some((e) => e.id === 'bleed') || battle.enemy.hp <= 0).toBe(true);
   });
 
-  it('нормальный: tactical AI защищает зоны прошлой атаки игрока', () => {
+  it('нормальный: tactical AI защищает зону последней атаки игрока (тайминг t−1) и выбирает её по текущей атаке', () => {
     const state = makeState();
     let battle = createBattle(state, 'en_psionic', 5);
     battle.player.hp = 1000;
     battle.player.maxHp = 1000;
-    battle = resolveTurn(battle, { attackZones: [1], defenseZones: [4] }, noLuckRng());
-    // На втором ходу тактик защищает зону, которую игрок атаковал в прошлом ходу.
-    battle = resolveTurn(battle, { attackZones: [1], defenseZones: [4] }, noLuckRng());
-    const last = battle.history[battle.history.length - 1];
-    expect(last.playerAttackZones).toEqual([1]);
-    // Тактик защищает ровно одну зону — последнюю атакованную игроком.
-    expect(last.enemyDefenseZones).toEqual([1]);
+    battle.player.minDamage = 10;
+    battle.player.maxDamage = 10;
+    battle.player.damageMultiplier = 1;
+    battle.player.critChance = 0;
+    battle.enemy.hp = 1000;
+    battle.enemy.maxHp = 1000;
+    battle.enemy.minDamage = 5;
+    battle.enemy.maxDamage = 5;
+    battle.enemy.critChance = 0;
+    battle.enemy.dodgeChance = 0;
+    battle.enemy.parryChance = 0;
+    battle.enemy.armor = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    battle.enemy.abilities = [];
+
+    // Ход 1: атака [1]; в конце хода тактик выбирает защиту на ход 2 по этой атаке.
+    battle = resolveTurn(battle, { attackZones: [1], defenseZones: [4] }, aiPreferredRng());
+    expect(battle.history[0].playerAttackZones).toEqual([1]);
+    expect(battle.history[0].enemyDefenseZones).toEqual([1]);
+
+    // Ход 2: применена защита history[0] = [1]; игрок бьёт в [2] — открыто.
+    // В конце хода 2 защита на ход 3 выбирается по атаке хода 2 ([2]), а не по атаке хода 1.
+    battle = resolveTurn(battle, { attackZones: [2], defenseZones: [4] }, aiPreferredRng());
+    expect(battle.history[1].playerAttackZones).toEqual([2]);
+    expect(battle.history[1].enemyDefenseZones).toEqual([2]);
+    const strike = (turn: number) =>
+      battle.log.find((entry) => entry.turn === turn && entry.text.startsWith('Тестер → '))!.text;
+    expect(strike(2)).toContain('→ грудь:');
+    expect(strike(2)).not.toContain('Цель блокирует');
+
+    // Ход 3: применена защита history[1] = [2] — атака в [2] заблокирована.
+    // При старом лаге (защита по атаке t−2) на ходу 3 была бы защита [1] и удар был бы открыт.
+    battle = resolveTurn(battle, { attackZones: [2], defenseZones: [4] }, aiPreferredRng());
+    expect(strike(3)).toContain('→ грудь:');
+    expect(strike(3)).toContain('Цель блокирует');
+  });
+
+  it('нормальный: tactical защищает последнюю атаку с вероятностью ~65%, а не 100% (1000 seed)', () => {
+    const state = makeState();
+    const battle = createBattle(state, 'en_psionic', 5);
+    const history = [
+      { playerAttackZones: [1] as AttackZone[], playerDefenseZones: [4] as AttackZone[], enemyAttackZones: [], enemyDefenseZones: [] },
+    ];
+    const counts: Record<AttackZone, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    for (let seed = 1; seed <= 1000; seed++) {
+      const action = aiChooseAction(battle.enemy, 'tactical', history, battle.player.armor, createRng(seed), [1]);
+      expect(action.defenseZones).toHaveLength(1);
+      counts[action.defenseZones[0]] += 1;
+    }
+    const repeatRate = counts[1] / 1000;
+    expect(repeatRate).toBeGreaterThanOrEqual(0.6);
+    expect(repeatRate).toBeLessThanOrEqual(0.7);
+    expect(repeatRate).toBeLessThan(1);
+    // Fallback выбирает не пару и не только одну зону: встречаются все три остальные.
+    for (const zone of [2, 3, 4] as AttackZone[]) {
+      expect(counts[zone]).toBeGreaterThan(0);
+      expect(counts[zone] / 1000).toBeGreaterThan(0.07);
+      expect(counts[zone] / 1000).toBeLessThan(0.17);
+    }
+  });
+
+  it('нормальный: aggressive бьёт в слабую зону с вероятностью ~65%, а не 100% (1000 seed)', () => {
+    const state = makeState();
+    const battle = createBattle(state, 'en_raider', 5);
+    const weak = armorForAggressive(battle.player.armor);
+    const counts: Record<AttackZone, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    for (let seed = 1; seed <= 1000; seed++) {
+      const action = aiChooseAction(battle.enemy, 'aggressive', [], battle.player.armor, createRng(seed));
+      expect(action.attackZones).toHaveLength(1);
+      expect(action.defenseZones).toHaveLength(1);
+      counts[action.attackZones[0]] += 1;
+    }
+    const weakRate = counts[weak] / 1000;
+    expect(weakRate).toBeGreaterThanOrEqual(0.6);
+    expect(weakRate).toBeLessThanOrEqual(0.7);
+    expect(weakRate).toBeLessThan(1);
+    for (const zone of [1, 2, 3, 4] as AttackZone[]) {
+      if (zone === weak) continue;
+      expect(counts[zone]).toBeGreaterThan(0);
+      expect(counts[zone] / 1000).toBeGreaterThan(0.07);
+      expect(counts[zone] / 1000).toBeLessThan(0.17);
+    }
+  });
+
+  it('граничный: при p=1 вероятностный ИИ всегда выбирает предпочтительную зону, при p=0 — одну из остальных', () => {
+    const combat = BALANCE.combat as {
+      tacticalDefenseRepeatChance: number;
+      aggressiveWeakZoneChance: number;
+    };
+    expect(combat.tacticalDefenseRepeatChance).toBeGreaterThanOrEqual(0.6);
+    expect(combat.tacticalDefenseRepeatChance).toBeLessThanOrEqual(0.7);
+    expect(combat.aggressiveWeakZoneChance).toBeGreaterThanOrEqual(0.6);
+    expect(combat.aggressiveWeakZoneChance).toBeLessThanOrEqual(0.7);
+    const state = makeState();
+    const battle = createBattle(state, 'en_psionic', 5);
+    const history = [
+      { playerAttackZones: [3] as AttackZone[], playerDefenseZones: [4] as AttackZone[], enemyAttackZones: [], enemyDefenseZones: [] },
+    ];
+    const savedTactical = combat.tacticalDefenseRepeatChance;
+    const savedAggressive = combat.aggressiveWeakZoneChance;
+    try {
+      combat.tacticalDefenseRepeatChance = 1;
+      for (const seed of [1, 2, 3, 4, 5]) {
+        const action = aiChooseAction(battle.enemy, 'tactical', history, battle.player.armor, createRng(seed), [3]);
+        expect(action.defenseZones).toEqual([3]);
+      }
+      combat.tacticalDefenseRepeatChance = 0;
+      const tacticalZones = new Set<AttackZone>();
+      for (let seed = 1; seed <= 200; seed++) {
+        const action = aiChooseAction(battle.enemy, 'tactical', history, battle.player.armor, createRng(seed), [3]);
+        expect(action.defenseZones).toHaveLength(1);
+        expect(action.defenseZones[0]).not.toBe(3);
+        tacticalZones.add(action.defenseZones[0]);
+      }
+      expect([...tacticalZones].sort()).toEqual([1, 2, 4]);
+
+      const weak = armorForAggressive(battle.player.armor);
+      combat.aggressiveWeakZoneChance = 1;
+      for (const seed of [1, 2, 3, 4, 5]) {
+        const action = aiChooseAction(battle.enemy, 'aggressive', [], battle.player.armor, createRng(seed));
+        expect(action.attackZones).toEqual([weak]);
+        expect(action.defenseZones).toHaveLength(1);
+      }
+      combat.aggressiveWeakZoneChance = 0;
+      const aggressiveZones = new Set<AttackZone>();
+      for (let seed = 1; seed <= 200; seed++) {
+        const action = aiChooseAction(battle.enemy, 'aggressive', [], battle.player.armor, createRng(seed));
+        expect(action.attackZones).toHaveLength(1);
+        expect(action.attackZones[0]).not.toBe(weak);
+        aggressiveZones.add(action.attackZones[0]);
+      }
+      expect([...aggressiveZones].sort()).toEqual(
+        ([1, 2, 3, 4] as AttackZone[]).filter((zone) => zone !== weak).sort(),
+      );
+    } finally {
+      combat.tacticalDefenseRepeatChance = savedTactical;
+      combat.aggressiveWeakZoneChance = savedAggressive;
+    }
+  });
+
+  it('граничный: tactical без истории/атаки выбирает случайную зону 1–4, а не принудительно [2]', () => {
+    const state = makeState();
+    const battle = createBattle(state, 'en_psionic', 5);
+    const zones = new Set<AttackZone>();
+    for (let seed = 1; seed <= 200; seed++) {
+      const action = aiChooseAction(battle.enemy, 'tactical', [], battle.player.armor, createRng(seed));
+      expect(action.defenseZones).toHaveLength(1);
+      expect(action.attackZones).toHaveLength(1);
+      zones.add(action.defenseZones[0]);
+    }
+    expect([...zones].sort()).toEqual([1, 2, 3, 4]);
+  });
+
+  it('нормальный: неатакующий приём не записывается как атака — tactical защищается случайно', () => {
+    const state = makeState();
+    let battle = createBattle(state, 'en_psionic', 5);
+    battle.player.hp = 1000;
+    battle.player.maxHp = 1000;
+    battle.player.spirit = 20;
+    battle.enemy.hp = 1000;
+    battle.enemy.maxHp = 1000;
+    battle.enemy.abilities = [];
+    battle.enemy.dodgeChance = 0;
+    battle.enemy.parryChance = 0;
+    battle.enemy.armor = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    battle = resolveTurn(
+      battle,
+      { attackZones: [1], defenseZones: [4], abilityId: 'ab_medkit' },
+      aiPreferredRng(),
+    );
+    // Выбранная в UI зона [1] не была атакой: в историю идёт пустой список,
+    // поэтому защита на следующий ход — случайная (при int=max это [4]), а не [1].
+    expect(battle.history[0].playerAttackZones).toEqual([]);
+    expect(battle.history[0].enemyDefenseZones).toEqual([4]);
   });
 
   it('нормальный: связка бьёт всеми шагами в одну выбранную зону, attackZone шагов игнорируется', () => {
@@ -170,7 +355,7 @@ describe('боевая система (battleEngine)', () => {
     expect(next.history[0].playerAttackZones).toEqual([1]);
   });
 
-  it('граничный: tactical со старым history из пары зон защищает одну последнюю атакованную зону', () => {
+  it('граничный: tactical со старым history из пары зон не ломается и всегда выбирает одну зону', () => {
     const state = makeState();
     const battle = createBattle(state, 'en_psionic', 5);
     // Такой history остался от боя до правила «одна зона»: пара зон не должна ломать ИИ.
@@ -182,9 +367,50 @@ describe('боевая система (battleEngine)', () => {
         enemyDefenseZones: [1, 2],
       },
     ];
-    const action = aiChooseAction(battle.enemy, 'tactical', battle.history, battle.player.armor, createRng(7));
-    expect(action.defenseZones).toEqual([2]);
-    expect(action.attackZones).toHaveLength(1);
+    // Ветка повтора: предпочтительна последняя атакованная зона старой пары — [2].
+    const repeat = aiChooseAction(battle.enemy, 'tactical', battle.history, battle.player.armor, aiPreferredRng(), [2]);
+    expect(repeat.defenseZones).toEqual([2]);
+    expect(repeat.attackZones).toHaveLength(1);
+    // Случайная ветка: ровно одна из трёх остальных зон, пара не выбирается.
+    const fallback = aiChooseAction(battle.enemy, 'tactical', battle.history, battle.player.armor, aiFallbackRng(), [2]);
+    expect(fallback.defenseZones).toHaveLength(1);
+    expect([1, 3, 4]).toContain(fallback.defenseZones[0]);
+    expect(fallback.attackZones).toHaveLength(1);
+  });
+
+  it('граничный: старый history с парой не ломает resolveTurn; новая защита выбирается по текущей атаке', () => {
+    const state = makeState();
+    let battle = createBattle(state, 'en_psionic', 5);
+    battle.player.hp = 1000;
+    battle.player.maxHp = 1000;
+    battle.player.minDamage = 10;
+    battle.player.maxDamage = 10;
+    battle.player.critChance = 0;
+    battle.enemy.hp = 1000;
+    battle.enemy.maxHp = 1000;
+    battle.enemy.critChance = 0;
+    battle.enemy.dodgeChance = 0;
+    battle.enemy.parryChance = 0;
+    battle.enemy.armor = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    battle.enemy.abilities = [];
+    battle.history = [
+      {
+        playerAttackZones: [1, 2],
+        playerDefenseZones: [3, 4],
+        enemyAttackZones: [2, 3],
+        enemyDefenseZones: [1, 2],
+      },
+    ];
+    const next = resolveTurn(battle, { attackZones: [1], defenseZones: [4] }, aiPreferredRng());
+    // Старая запись не переписывается; следующая запись — уже одна зона.
+    expect(next.history).toHaveLength(2);
+    expect(next.history[0]).toEqual(battle.history[0]);
+    expect(next.history[1].playerAttackZones).toEqual([1]);
+    // Защита на следующий ход выбрана по текущей атаке [1], а не по последнему элементу старой пары [2].
+    expect(next.history[1].enemyDefenseZones).toEqual([1]);
+    // Старая пара [1,2] применяется в этом ходу как есть: удар в [1] заблокирован.
+    const strike = next.log.find((entry) => entry.turn === 1 && entry.text.startsWith('Тестер → '))!;
+    expect(strike.text).toContain('Цель блокирует');
   });
 
   it('граничный: валидна ровно одна зона; max=1, пары не проходят, переключение заменяет зону', () => {

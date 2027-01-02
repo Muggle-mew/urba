@@ -25,12 +25,16 @@ function makeState(name = 'Пеплэй'): GameState {
   return createInitialState('ark', name, 0);
 }
 
-/** Детерминированный rng: уклонений/критов/парирований/пробитий нет, урон всегда максимальный. */
+/**
+ * Детерминированный rng: уклонений/критов/парирований/пробитий нет, урон всегда максимальный.
+ * Вероятностный ИИ при этом выбирает предпочтительную ветку (слабую зону с p=0.65), чтобы
+ * сценарии ниже оставались предсказуемыми: рейдер по-прежнему бьёт в «голову» [1].
+ */
 function noLuckRng(): Rng {
   return {
     next: () => 0.5,
     int: (min, max) => Math.max(min, max),
-    chance: () => false,
+    chance: (p) => p >= BALANCE.combat.aggressiveWeakZoneChance,
   };
 }
 
@@ -53,12 +57,15 @@ function blockBreakRng(): Rng {
   };
 }
 
-/** Срабатывают только гарантированные шансы; уклонение врага задаётся через dodgeChance = 1. */
+/**
+ * Срабатывают только гарантированные шансы; уклонение врага задаётся через dodgeChance = 1.
+ * Как и noLuckRng, вероятностный ИИ выбирает предпочтительную ветку (слабую зону с p=0.65).
+ */
 function dodgeAllRng(): Rng {
   return {
     next: () => 0.5,
     int: (min, max) => Math.max(min, max),
-    chance: (p) => p >= 1,
+    chance: (p) => p >= BALANCE.combat.aggressiveWeakZoneChance,
   };
 }
 
