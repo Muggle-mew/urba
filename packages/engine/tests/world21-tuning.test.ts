@@ -1,5 +1,4 @@
-// #21: настройка новых вещей и поздних боссов по решению автора (после первичной симуляции).
-// Старые 26 предметов и старые боссы не изменяются; меняются только новые вещи и боссы 19/26/30.
+// #21 + task-28: настройка предметов и боссов v4 под одну зону/E-цели (пакет balance/one-zone).
 import { describe, expect, it } from 'vitest';
 import { ITEMS as LEGACY_ITEMS } from '@urba/shared';
 import {
@@ -22,14 +21,14 @@ describe('#21 · настройка новых вещей и поздних бо
     expect(WORLD21_ITEM_BY_ID['gear_scrap_chest']).toMatchObject({ armor: { 2: 5 }, bonuses: { maxHp: 10 } });
     expect(WORLD21_ITEM_BY_ID['gear_scrap_waist']).toMatchObject({ armor: { 3: 4 }, bonuses: { maxHp: 5 } });
     expect(WORLD21_ITEM_BY_ID['gear_scrap_legs']).toMatchObject({ armor: { 4: 4 }, bonuses: { maxHp: 5 } });
-    // «Караван»: оружие — старая «Винтовка выжившего» (не менялась), усилены только новые доспехи.
+    // «Караван»: оружие — старая «Винтовка выжившего»; task-28 усилил её (4–8, +2 силы), цена не менялась.
     expect(WORLD21_ITEM_BY_ID['gear_caravan_shield']).toMatchObject({ armor: { 2: 4, 3: 2 }, bonuses: { parryChance: 0.06 } });
     expect(WORLD21_ITEM_BY_ID['gear_caravan_head']).toMatchObject({ armor: { 1: 5 }, bonuses: { maxHp: 8 } });
     expect(WORLD21_ITEM_BY_ID['gear_caravan_chest']).toMatchObject({ armor: { 2: 6 }, bonuses: { maxHp: 15 } });
     expect(WORLD21_ITEM_BY_ID['gear_caravan_waist']).toMatchObject({ armor: { 3: 5 }, bonuses: { maxHp: 8 } });
     expect(WORLD21_ITEM_BY_ID['gear_caravan_legs']).toMatchObject({ armor: { 4: 5 }, bonuses: { maxHp: 8 } });
     expect(WORLD21_SERIES_BY_ID['karavan'].itemIds[0]).toBe('w_survivor_rifle');
-    expect(legacy('w_survivor_rifle')).toMatchObject({ damageMin: 2, damageMax: 4, bonuses: { intelligence: 2, maxSpirit: 8 } });
+    expect(legacy('w_survivor_rifle')).toMatchObject({ damageMin: 4, damageMax: 8, bonuses: { strength: 2, intelligence: 2, maxSpirit: 8 }, price: 32, sellPrice: 13 });
     // Цены/выкуп/требования новых доспехов не менялись.
     expect(WORLD21_ITEM_BY_ID['gear_caravan_chest']).toMatchObject({ price: 48, sellPrice: 16, requirements: { level: 7 } });
     expect(WORLD21_ITEM_BY_ID['gear_scrap_chest']).toMatchObject({ price: 36, sellPrice: 12, requirements: { level: 4 } });
@@ -47,30 +46,30 @@ describe('#21 · настройка новых вещей и поздних бо
     expect(WORLD21_SERIES.find((s) => s.id === 'karavan')?.priceSum).toBe(200);
   });
 
-  it('поздние боссы усилены; уровни, награды, поведение, способности и старые боссы сохранены', () => {
+  it('боссы v4 настроены под одну зону; уровни, награды, поведение и способности сохранены', () => {
     expect(WORLD21_ENEMY_BY_ID['en_salt_baron']).toMatchObject({
-      level: 19, maxHp: 280, minDamage: 36, maxDamage: 48,
-      armor: { 1: 10, 2: 11, 3: 10, 4: 9 }, critChance: 0.12, dodgeChance: 0.06, parryChance: 0.08, weaponMastery: 5,
+      level: 19, maxHp: 270, minDamage: 34, maxDamage: 46,
+      armor: { 1: 9, 2: 10, 3: 9, 4: 8 }, critChance: 0.12, dodgeChance: 0.06, parryChance: 0.08, weaponMastery: 5,
       behavior: 'aggressive', abilities: ['ab_enemy_salvo'], rewards: { exp: 540, gold: 144 },
     });
-    expect(WORLD21_ENEMY_BY_ID['en_salt_baron'].boss?.phase2).toMatchObject({ damageBonus: 5, armorBonus: 3 });
+    expect(WORLD21_ENEMY_BY_ID['en_salt_baron'].boss?.phase2).toMatchObject({ damageBonus: 4, armorBonus: 3 });
     expect(WORLD21_ENEMY_BY_ID['en_smelter']).toMatchObject({
-      level: 26, maxHp: 800, minDamage: 48, maxDamage: 64,
-      armor: { 1: 13, 2: 15, 3: 13, 4: 12 }, critChance: 0.1, dodgeChance: 0.05, parryChance: 0.13, weaponMastery: 6,
+      level: 26, maxHp: 735, minDamage: 46, maxDamage: 61,
+      armor: { 1: 12, 2: 14, 3: 12, 4: 11 }, critChance: 0.1, dodgeChance: 0.05, parryChance: 0.13, weaponMastery: 6,
       behavior: 'defensive', abilities: ['ab_enemy_armor', 'ab_enemy_salvo'], rewards: { exp: 680, gold: 186 },
     });
-    expect(WORLD21_ENEMY_BY_ID['en_smelter'].boss?.phase2).toMatchObject({ damageBonus: 5, armorBonus: 4 });
+    expect(WORLD21_ENEMY_BY_ID['en_smelter'].boss?.phase2).toMatchObject({ damageBonus: 4, armorBonus: 3 });
     expect(WORLD21_ENEMY_BY_ID['en_helios_zero']).toMatchObject({
-      level: 30, maxHp: 450, minDamage: 46, maxDamage: 60,
+      level: 30, maxHp: 500, minDamage: 48, maxDamage: 63,
       armor: { 1: 14, 2: 16, 3: 14, 4: 13 }, critChance: 0.12, dodgeChance: 0.08, parryChance: 0.08, weaponMastery: 7,
       behavior: 'tactical', abilities: ['ab_enemy_toxins', 'ab_enemy_salvo'], rewards: { exp: 760, gold: 210 },
     });
     expect(WORLD21_ENEMY_BY_ID['en_helios_zero'].boss?.phase2).toMatchObject({ damageBonus: 10, armorBonus: 5 });
-    // Ранние боссы не менялись.
-    expect(WORLD21_ENEMY_BY_ID['en_ash_keeper']).toMatchObject({ level: 6, maxHp: 110, minDamage: 5, maxDamage: 8 });
-    expect(WORLD21_ENEMY_BY_ID['en_ash_keeper'].boss?.phase2).toMatchObject({ damageBonus: 2, armorBonus: 2 });
-    expect(WORLD21_ENEMY_BY_ID['en_boss_psionic']).toMatchObject({ level: 10, maxHp: 160, minDamage: 7, maxDamage: 10 });
-    expect(WORLD21_ENEMY_BY_ID['en_boss_psionic'].boss?.phase2).toMatchObject({ damageBonus: 2, armorBonus: 2 });
+    // task-28: ранние боссы усилены под E-цель 40–58% на своём уровне.
+    expect(WORLD21_ENEMY_BY_ID['en_ash_keeper']).toMatchObject({ level: 6, maxHp: 228, minDamage: 15, maxDamage: 20 });
+    expect(WORLD21_ENEMY_BY_ID['en_ash_keeper'].boss?.phase2).toMatchObject({ damageBonus: 3, armorBonus: 2 });
+    expect(WORLD21_ENEMY_BY_ID['en_boss_psionic']).toMatchObject({ level: 10, maxHp: 292, minDamage: 15, maxDamage: 20 });
+    expect(WORLD21_ENEMY_BY_ID['en_boss_psionic'].boss?.phase2).toMatchObject({ damageBonus: 3, armorBonus: 3 });
   });
 
   it('новые вещи по-прежнему без улучшений/эффектов, с допустимыми бонусами; XP не затронут', () => {

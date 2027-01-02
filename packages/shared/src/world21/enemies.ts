@@ -1,8 +1,8 @@
-// #21: 8 обычных видов (5 старых + 3 новых) и 5 боссов.
-// После первичной симуляции (решение автора) усилены только боссы 19/26/30; уровни, награды, поведение,
-// способности и ранние боссы не менялись.
-// Старые пять хранят прежние опорные статы; их опорный уровень R — старый level из data/enemies.ts.
-// Обычные виды масштабируются формулой из URBA-21-design.md; боссы фиксированы.
+// #21 + task-28: 8 обычных видов (5 старых + 3 новых) и 5 боссов.
+// task-28 (balance/one-zone): под одну зону и E-цели 40–58% настроены все пять боссов
+// (6/10 — на своём уровне, 19/26/30 — свой 40–58%, минимальный 15–35%); награды, уровни,
+// поведение и способности не менялись. Обычные виды масштабируются в world-state.ts.
+// Опорные статы старых пяти — из data/enemies.ts; опорный уровень R — старый level.
 import type { EnemyDef } from '../types';
 
 export const WORLD21_ENEMIES: EnemyDef[] = [
@@ -94,53 +94,53 @@ export const WORLD21_ENEMIES: EnemyDef[] = [
   {
     id: 'en_ash_keeper', emoji: '⚱️', name: 'Смотритель золы',
     description: 'Хозяин Пепелища. Оборонительный босс: держит броню и не даёт выйти из-под обстрела.',
-    level: 6, baseLevel: 6, maxHp: 110, maxSpirit: 22,
+    level: 6, baseLevel: 6, maxHp: 228, maxSpirit: 22,
     stats: { strength: 8, dexterity: 3, intuition: 4, intelligence: 5 },
-    minDamage: 5, maxDamage: 8, armor: { 1: 3, 2: 4, 3: 3, 4: 2 },
+    minDamage: 15, maxDamage: 20, armor: { 1: 4, 2: 5, 3: 4, 4: 3 },
     critChance: 0.06, dodgeChance: 0.03, parryChance: 0.07, weaponMastery: 2,
     behavior: 'defensive', abilities: ['ab_enemy_armor'],
     rewards: { exp: 280, gold: 66 },
-    boss: { phaseAt: 0.5, phase2: { damageBonus: 2, armorBonus: 2, message: 'Смотритель золы раскаляет пепел — вторая фаза!' } },
+    boss: { phaseAt: 0.5, phase2: { damageBonus: 3, armorBonus: 2, message: 'Смотритель золы раскаляет пепел — вторая фаза!' } },
   },
   {
     id: 'en_boss_psionic', icon: 'assets/sprites/en_boss_psionic.png', emoji: '🔮', name: 'Псионик-Владыка',
     description: 'Бывший учёный «Гелиоса», мутировавший в существо с психическими способностями. Тактичен, травит токсинами и бьёт залпами.',
-    level: 10, baseLevel: 10, maxHp: 160, maxSpirit: 30,
+    level: 10, baseLevel: 10, maxHp: 292, maxSpirit: 30,
     stats: { strength: 9, dexterity: 5, intuition: 5, intelligence: 7 },
-    minDamage: 7, maxDamage: 10, armor: { 1: 5, 2: 6, 3: 5, 4: 4 },
+    minDamage: 15, maxDamage: 20, armor: { 1: 6, 2: 7, 3: 6, 4: 5 },
     critChance: 0.1, dodgeChance: 0.08, parryChance: 0.05, weaponMastery: 2,
     behavior: 'tactical', abilities: ['ab_enemy_toxins', 'ab_enemy_salvo'],
     rewards: { exp: 360, gold: 90, itemId: 'w_psionic_mg' },
-    boss: { phaseAt: 0.5, phase2: { damageBonus: 2, armorBonus: 2, message: 'Псионик-Владыка впитывает энергию руин — вторая фаза!' } },
+    boss: { phaseAt: 0.5, phase2: { damageBonus: 3, armorBonus: 3, message: 'Псионик-Владыка впитывает энергию руин — вторая фаза!' } },
   },
   {
     id: 'en_salt_baron', emoji: '👑', name: 'Солевой барон',
     description: 'Хозяин Соляных шахт. Агрессивный босс, полагающийся на прямой урон и залпы.',
-    level: 19, baseLevel: 19, maxHp: 280, maxSpirit: 30,
+    level: 19, baseLevel: 19, maxHp: 270, maxSpirit: 30,
     stats: { strength: 13, dexterity: 7, intuition: 6, intelligence: 5 },
-    minDamage: 36, maxDamage: 48, armor: { 1: 10, 2: 11, 3: 10, 4: 9 },
+    minDamage: 34, maxDamage: 46, armor: { 1: 9, 2: 10, 3: 9, 4: 8 },
     critChance: 0.12, dodgeChance: 0.06, parryChance: 0.08, weaponMastery: 5,
     behavior: 'aggressive', abilities: ['ab_enemy_salvo'],
     rewards: { exp: 540, gold: 144 },
-    boss: { phaseAt: 0.5, phase2: { damageBonus: 5, armorBonus: 3, message: 'Солевой барон идёт на таран — вторая фаза!' } },
+    boss: { phaseAt: 0.5, phase2: { damageBonus: 4, armorBonus: 3, message: 'Солевой барон идёт на таран — вторая фаза!' } },
   },
   {
     id: 'en_smelter', emoji: '🔨', name: 'Мастер плавки',
     description: 'Хозяин Завода. Оборонительный босс в тяжёлой броне, усиливает защиту и бьёт залпами.',
-    level: 26, baseLevel: 26, maxHp: 800, maxSpirit: 32,
+    level: 26, baseLevel: 26, maxHp: 735, maxSpirit: 32,
     stats: { strength: 15, dexterity: 5, intuition: 7, intelligence: 8 },
-    minDamage: 48, maxDamage: 64, armor: { 1: 13, 2: 15, 3: 13, 4: 12 },
+    minDamage: 46, maxDamage: 61, armor: { 1: 12, 2: 14, 3: 12, 4: 11 },
     critChance: 0.1, dodgeChance: 0.05, parryChance: 0.13, weaponMastery: 6,
     behavior: 'defensive', abilities: ['ab_enemy_armor', 'ab_enemy_salvo'],
     rewards: { exp: 680, gold: 186 },
-    boss: { phaseAt: 0.5, phase2: { damageBonus: 5, armorBonus: 4, message: 'Мастер плавки запускает горн на полную — вторая фаза!' } },
+    boss: { phaseAt: 0.5, phase2: { damageBonus: 4, armorBonus: 3, message: 'Мастер плавки запускает горн на полную — вторая фаза!' } },
   },
   {
     id: 'en_helios_zero', emoji: '☢️', name: 'Гелиос-Ноль',
     description: 'Страж Глубинного разлома. Тактичный босс: токсины, залпы и точный выбор защиты.',
-    level: 30, baseLevel: 30, maxHp: 450, maxSpirit: 36,
+    level: 30, baseLevel: 30, maxHp: 500, maxSpirit: 36,
     stats: { strength: 16, dexterity: 8, intuition: 9, intelligence: 10 },
-    minDamage: 46, maxDamage: 60, armor: { 1: 14, 2: 16, 3: 14, 4: 13 },
+    minDamage: 48, maxDamage: 63, armor: { 1: 14, 2: 16, 3: 14, 4: 13 },
     critChance: 0.12, dodgeChance: 0.08, parryChance: 0.08, weaponMastery: 7,
     behavior: 'tactical', abilities: ['ab_enemy_toxins', 'ab_enemy_salvo'],
     rewards: { exp: 760, gold: 210 },

@@ -35,7 +35,7 @@ export const WORLD21_DUNGEONS: DungeonDef[] = [
     description:
       'Выработки под высохшим морем. Падальщики, химические зомби и дроны; в глубине — Солевой барон 19-го уровня.',
     backgrounds: BG('dungeon_salt_mines'),
-    cityId: 'city_salt', locationId: 'loc_salt', levelRange: [14, 19],
+    cityId: 'city_salt', locationId: 'loc_salt', levelRange: [16, 19],
     floors: 3, roomsPerFloor: 4, bossId: 'en_salt_baron',
     enemyPool: ['en_scavenger', 'en_chem_zombie', 'en_drone_guard'],
     floorBaseLevels: [14, 16, 18], levelSpread: 2,
@@ -46,7 +46,7 @@ export const WORLD21_DUNGEONS: DungeonDef[] = [
     description:
       'Автоматизированные цеха под Кузней. Сварщики, турели и рейдеры; в глубине — Мастер плавки 26-го уровня.',
     backgrounds: BG('dungeon_factory'),
-    cityId: 'city_kuznya', locationId: 'loc_kuznya', levelRange: [22, 26],
+    cityId: 'city_kuznya', locationId: 'loc_kuznya', levelRange: [24, 26],
     floors: 3, roomsPerFloor: 4, bossId: 'en_smelter',
     enemyPool: ['en_welder', 'en_sec_turret', 'en_raider'],
     floorBaseLevels: [22, 24, 25], levelSpread: 2,

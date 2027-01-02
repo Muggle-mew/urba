@@ -7,9 +7,10 @@ import {
   SAVE_VERSION,
   STAGE_A_SAVE_VERSION,
   WORLD21_DUNGEON_BY_ID,
+  getWorldItemDef,
   isStageAFaction,
 } from '@urba/shared';
-import type { AttackZone, BattleState, DungeonState, Faction, GameState, TravelState } from '@urba/shared';
+import type { AttackZone, BattleState, DungeonState, Faction, GameState, InventoryItem, TravelState } from '@urba/shared';
 import { getPlayerLoadout } from './loadout';
 
 export { SAVE_KEY, SAVE_VERSION };
@@ -163,9 +164,56 @@ export function reconcileBattleLoadout(state: GameState): GameState {
  */
 export function normalizeLoadedState(state: GameState): GameState {
   const withLoadout = reconcileBattleLoadout(withSafeSettings(state));
-  if (!withLoadout.battle) return withLoadout;
-  const battle = normalizeSavedBattleZones(withLoadout.battle);
-  return battle === withLoadout.battle ? withLoadout : { ...withLoadout, battle };
+  const withFreshItems = refreshV4ItemSnapshots(withLoadout);
+  if (!withFreshItems.battle) return withFreshItems;
+  const battle = normalizeSavedBattleZones(withFreshItems.battle);
+  return battle === withFreshItems.battle ? withFreshItems : { ...withFreshItems, battle };
+}
+
+/**
+ * task-28: старые v4-сейвы хранят снимок предмета. «Винтовка выжившего» получила
+ * новые статы (4–8 + сила), поэтому её экземпляры в v4-сохранениях обновляем из
+ * каталога при загрузке. UID и прочность сохраняются; остальные предметы не трогаем.
+ * Для v3/v2 снимки не обновляем: это legacy-совместимость.
+ */
+const REFRESHED_V4_ITEM_IDS = new Set(['w_survivor_rifle']);
+
+function refreshV4Item(item: InventoryItem): InventoryItem {
+  if (!item || !REFRESHED_V4_ITEM_IDS.has(item.id)) return item;
+  const current = getWorldItemDef(item.id);
+  if (!current) return item;
+  const next: InventoryItem = { ...current, uid: item.uid };
+  if (item.durability !== undefined) {
+    next.durability = Math.min(item.durability, next.maxDurability ?? item.durability);
+  }
+  if (item.maxDurability !== undefined) next.maxDurability = current.maxDurability ?? item.maxDurability;
+  return next;
+}
+
+function refreshV4ItemSnapshots(state: GameState): GameState {
+  if (state.version < 4) return state;
+  let changed = false;
+  const equipment: GameState['equipment'] = { ...state.equipment };
+  for (const slot of Object.keys(equipment) as (keyof GameState['equipment'])[]) {
+    const item = equipment[slot];
+    if (!item) continue;
+    const next = refreshV4Item(item);
+    if (next !== item) {
+      equipment[slot] = next;
+      changed = true;
+    }
+  }
+  let inventory = state.inventory;
+  if (Array.isArray(state.inventory)) {
+    let inventoryChanged = false;
+    inventory = state.inventory.map((item) => {
+      const next = refreshV4Item(item);
+      if (next !== item) inventoryChanged = true;
+      return next;
+    });
+    if (inventoryChanged) changed = true;
+  }
+  return changed ? { ...state, equipment, inventory } : state;
 }
 
 /** Проверка минимально необходимой структуры сохранения. */

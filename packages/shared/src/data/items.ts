@@ -1,5 +1,6 @@
 // Собственный контент: предметы первой версии (26 предметов), переименованные под постапокалипсис.
-// Числовые характеристики, цены и требования не менялись по сравнению с прототипом.
+// За исключением task-28: «Винтовка выжившего» получила 4–8 и +2 силы (цена/требования прежние).
+// Остальные старые 26 предметов не менялись по сравнению с прототипом.
 import type { ItemDef } from '../types';
 
 export const ITEMS: ItemDef[] = [
@@ -102,9 +103,10 @@ export const ITEMS: ItemDef[] = [
     kind: 'weapon',
     slot: 'weapon',
     weaponClass: 'rifle',
-    damageMin: 2,
-    damageMax: 4,
-    bonuses: { intelligence: 2, maxSpirit: 8 },
+    // task-28 / решение автора 02.01.2027: 2–4 → 4–8 и бонус силы; цена не меняется.
+    damageMin: 4,
+    damageMax: 8,
+    bonuses: { strength: 2, intelligence: 2, maxSpirit: 8 },
     price: 32,
     sellPrice: 13,
     durability: 85,

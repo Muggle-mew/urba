@@ -140,12 +140,50 @@ export function scaleWorldEnemy(speciesId: string, level: number): EnemyDef {
   const R = base.baseLevel ?? base.level;
   const delta = M - R;
   const step = Math.floor(delta / 4);
+  // task-28 (пакет balance/one-zone): одна зона снизила урон героя; обычные враги усилены.
+  // HP — (base + 5Δ)×2; урон — целевая кривая по уровню/поведению (см. таблицу ниже).
+  const ORDINARY_HP_SCALE = 2.0;
+  // task-28: целевой средний урон обычного врага по уровню и поведению.
+  // Одна зона снизила урон героя, поэтому обычные враги должны бить заметно сильнее;
+  // таблица задаёт средний урон до крита/способностей, разброс min–max сохраняется.
+  // L1–3 — учебные (цель 55–80%), с L4 — боевые (цель 40–58%).
+  const ORDINARY_DAMAGE_TARGET: Record<string, number[]> = {
+    aggressive: [
+      8.0, 9.6, 11.0, 20.5, 20.5, 25, 28, 30, 32, 35,
+      38, 42, 43, 43.5, 44.5, 52.5, 48, 48, 50, 56,
+      57.5, 63.5, 64.5, 64.5, 64.5, 65, 65, 65, 65, 65,
+    ],
+    defensive: [
+      8, 9, 11, 19.5, 21.0, 23.0, 32, 35, 38, 49,
+      53.5, 56.5, 60, 60, 50, 50, 50, 50, 55, 60,
+      65, 108, 108, 122, 132, 138, 142, 155, 148, 148,
+    ],
+    tactical: [
+      8, 9, 11, 16, 20, 32, 40, 39, 41, 47,
+      47, 47, 47, 54, 57, 60, 61, 62, 64, 65,
+      62, 65, 68, 72, 76, 96, 98, 102, 105, 108,
+    ],
+  };
+  const ORDINARY_SPECIES_DAMAGE_FACTOR: Record<string, number> = {
+    en_psionic: 1.06,
+  };
+  const ORDINARY_SPECIES_LEVEL_FACTOR: Record<string, Record<number, number>> = {
+    // Крыса легче рейдера (меньше HP/брони) — немного больше урона на учебных уровнях.
+    en_rad_rat: { 1: 1.25, 2: 1.04, 3: 1.04, 4: 1.08, 5: 1.12 },
+    // Хим. зомби на 16–18-м слабее Псионика (нет уклонения/парирования) — компенсируем урон.
+    en_chem_zombie: { 16: 1.15, 17: 1.15, 18: 1.15 },
+  };
+  const baseAvg = (base.minDamage + base.maxDamage) / 2;
+  const targetAvg = (ORDINARY_DAMAGE_TARGET[base.behavior]?.[M - 1] ?? baseAvg)
+    * (ORDINARY_SPECIES_DAMAGE_FACTOR[base.id] ?? 1)
+    * (ORDINARY_SPECIES_LEVEL_FACTOR[base.id]?.[M] ?? 1);
+  const damageFactor = targetAvg / baseAvg;
   return {
     ...base,
     level: M,
-    maxHp: Math.max(1, base.maxHp + 5 * delta),
-    minDamage: Math.max(1, base.minDamage + step),
-    maxDamage: Math.max(1, base.maxDamage + step),
+    maxHp: Math.max(1, Math.round((base.maxHp + 5 * delta) * ORDINARY_HP_SCALE)),
+    minDamage: Math.max(1, Math.round(base.minDamage * damageFactor)),
+    maxDamage: Math.max(1, Math.round(base.maxDamage * damageFactor)),
     armor: {
       1: Math.max(0, base.armor[1] + step),
       2: Math.max(0, base.armor[2] + step),

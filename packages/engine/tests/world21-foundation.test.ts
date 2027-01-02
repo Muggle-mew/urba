@@ -89,7 +89,7 @@ describe('#21 · встречи и подземелья', () => {
     for (const old of LEGACY_ENEMIES) {
       const def = WORLD21_ENEMY_BY_ID[old.id];
       expect(def, old.id).toBeTruthy();
-      expect(def.maxHp).toBe(old.id === 'en_boss_psionic' ? 160 : old.maxHp);
+      expect(def.maxHp).toBe(old.id === 'en_boss_psionic' ? 292 : old.maxHp);
       expect(def.level).toBe(old.id === 'en_boss_psionic' ? 10 : old.level);
     }
     expect(WORLD21_ENEMY_BY_ID['en_scavenger']).toMatchObject({ level: 14, baseLevel: 14, maxHp: 100, behavior: 'aggressive' });
@@ -99,10 +99,10 @@ describe('#21 · встречи и подземелья', () => {
       ['en_ash_keeper', 6], ['en_boss_psionic', 10], ['en_salt_baron', 19], ['en_smelter', 26], ['en_helios_zero', 30],
     ]);
     const expectedBossPhase: Record<string, [number, number]> = {
-      en_ash_keeper: [2, 2],
-      en_boss_psionic: [2, 2],
-      en_salt_baron: [5, 3],
-      en_smelter: [5, 4],
+      en_ash_keeper: [3, 2],
+      en_boss_psionic: [3, 3],
+      en_salt_baron: [4, 3],
+      en_smelter: [4, 3],
       en_helios_zero: [10, 5],
     };
     for (const boss of WORLD21_BOSS_SPECIES) {
@@ -118,30 +118,30 @@ describe('#21 · встречи и подземелья', () => {
     expect(droneBase.baseLevel).toBe(2);
     const drone6 = scaleWorldEnemy('en_drone_guard', 6);
     expect(drone6.level).toBe(6);
-    expect(drone6.maxHp).toBe(78);
-    expect([drone6.minDamage, drone6.maxDamage]).toEqual([4, 6]);
+    expect(drone6.maxHp).toBe(156);
+    expect([drone6.minDamage, drone6.maxDamage]).toEqual([17, 29]);
     expect(drone6.armor).toEqual({ 1: 4, 2: 5, 3: 4, 4: 3 });
     const drone12 = scaleWorldEnemy('en_drone_guard', 12);
-    expect(drone12.maxHp).toBe(108);
-    expect([drone12.minDamage, drone12.maxDamage]).toEqual([5, 7]);
+    expect(drone12.maxHp).toBe(216);
+    expect([drone12.minDamage, drone12.maxDamage]).toEqual([42, 71]);
     const rat1 = scaleWorldEnemy('en_rad_rat', 1);
-    expect(rat1.maxHp).toBe(33);
-    // M−R=−1: floor(−1/4)=−1 к урону и броне, но не ниже 1/0.
-    expect([rat1.minDamage, rat1.maxDamage]).toEqual([2, 5]);
+    expect(rat1.maxHp).toBe(66);
+    // task-28: урон задаётся целевой кривой по уровню/поведению; броня по-прежнему от Δ.
+    expect([rat1.minDamage, rat1.maxDamage]).toEqual([7, 13]);
     const psionic18 = scaleWorldEnemy('en_psionic', 18);
-    expect(psionic18.maxHp).toBe(121);
-    expect([psionic18.minDamage, psionic18.maxDamage]).toEqual([7, 10]);
+    expect(psionic18.maxHp).toBe(242);
+    expect([psionic18.minDamage, psionic18.maxDamage]).toEqual([48, 84]);
     expect(psionic18.armor).toEqual({ 1: 4, 2: 5, 3: 5, 4: 4 });
     const scavenger = scaleWorldEnemy('en_scavenger', 16);
-    expect(scavenger.maxHp).toBe(110);
-    expect([scavenger.minDamage, scavenger.maxDamage]).toEqual([6, 9]);
+    expect(scavenger.maxHp).toBe(220);
+    expect([scavenger.minDamage, scavenger.maxDamage]).toEqual([42, 63]);
     expect(scavenger.rewards).toEqual({ exp: 120, gold: 42 });
     const scaledRat = scaleWorldEnemy('en_rad_rat', 1);
     expect(scaledRat.rewards).toEqual({ exp: 45, gold: 12, itemId: 'p_small_stim' });
     // Босс фиксирован независимо от переданного уровня
     const boss = scaleWorldEnemy('en_boss_psionic', 3);
-    expect(boss).toMatchObject({ level: 10, maxHp: 160 });
-    expect(boss.boss?.phase2).toMatchObject({ damageBonus: 2, armorBonus: 2 });
+    expect(boss).toMatchObject({ level: 10, maxHp: 292 });
+    expect(boss.boss?.phase2).toMatchObject({ damageBonus: 3, armorBonus: 3 });
   });
 
   it('пять подземелий: базы этажей, боссы и диапазоны', () => {
@@ -149,8 +149,8 @@ describe('#21 · встречи и подземелья', () => {
     expect(WORLD21_DUNGEONS.map((d) => [d.id, d.levelRange, d.bossId, d.floorBaseLevels])).toEqual([
       ['dungeon_ashfield', [4, 6], 'en_ash_keeper', [4, 5, 6]],
       ['dungeon_bunker', [7, 10], 'en_boss_psionic', [7, 8, 9]],
-      ['dungeon_salt_mines', [14, 19], 'en_salt_baron', [14, 16, 18]],
-      ['dungeon_factory', [22, 26], 'en_smelter', [22, 24, 25]],
+      ['dungeon_salt_mines', [16, 19], 'en_salt_baron', [14, 16, 18]],
+      ['dungeon_factory', [24, 26], 'en_smelter', [22, 24, 25]],
       ['dungeon_abyss', [28, 30], 'en_helios_zero', [28, 29, 30]],
     ]);
     for (const d of WORLD21_DUNGEONS) {
@@ -376,7 +376,7 @@ describe('#21 · старт, дороги, встречи и бой', () => {
     expect(worldFindEncounter(state, id)?.encounter.level).toBe(1);
     const battle = createWorldEncounterBattle(state, id, 123);
     expect(battle).toMatchObject({ enemyId: 'en_raider', encounterId: id });
-    expect(battle.enemy).toMatchObject({ level: 1, maxHp: 42 });
+    expect(battle.enemy).toMatchObject({ level: 1, maxHp: scaleWorldEnemy('en_raider', 1).maxHp });
     expect(battle.rewards).toEqual({ exp: 45, gold: 12, itemId: 'h_dust_helmet' });
     expect(battle.player.abilities).toEqual([]);
     expect(battle.playerCombos).toEqual([]);

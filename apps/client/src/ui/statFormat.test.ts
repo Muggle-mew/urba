@@ -166,16 +166,16 @@ describe('statFormat: база и экипировка раздельно (URBA-
 });
 
 describe('statFormat: сравнение предметов (URBA-12, URBA-17)', () => {
-  it('винтовка выжившего против пистолета: только изменившиеся показатели, проценты с 1 знаком', () => {
+  it('винтовка выжившего (task-28: 4–8 и +2 силы) против пистолета: только изменившиеся показатели', () => {
     const ark = initial('ark');
     const rifle = getItemDef('w_survivor_rifle')!;
     const rows = buildComparisonRows(ark, rifle);
     expect(rows).toEqual([
-      { label: 'Урон мин.', cur: '5', next: '4.5', better: -1 },
-      { label: 'Урон макс.', cur: '10', next: '9', better: -1 },
-      { label: 'Макс. здоровье', cur: '86', next: '82', better: -1 },
+      { label: 'Урон мин.', cur: '5', next: '7.5', better: 1 },
+      { label: 'Урон макс.', cur: '10', next: '15', better: 1 },
+      { label: 'Макс. здоровье', cur: '86', next: '90', better: 1 },
       { label: 'Макс. заряд', cur: '32', next: '44', better: 1 },
-      { label: 'Парирование', cur: '3.8%', next: '3.5%', better: -1 },
+      { label: 'Парирование', cur: '3.8%', next: '4.1%', better: 1 },
     ]);
     // Крит и уклонение не изменились — строк для них нет.
     expect(rows.some((row) => row.label === 'Крит' || row.label === 'Уклонение')).toBe(false);
