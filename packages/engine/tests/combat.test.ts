@@ -537,12 +537,13 @@ describe('боевая система (battleEngine)', () => {
     }
   });
 
-  it('нормальный: battleEngine — группа чистых функций; поражение применяет штраф и возврат в Убежище 12', () => {
+  it('нормальный: battleEngine — группа чистых функций; поражение возвращает в Убежище 12 без штрафа крышек', () => {
     expect(typeof battleEngine.resolveTurn).toBe('function');
     expect(typeof battleEngine.createBattle).toBe('function');
     const state = { ...makeState(), gold: 100, locationId: 'loc_dump' };
     const after = applyDefeat(state, 5555);
-    expect(after.gold).toBe(90);
+    // Решение автора (02.01.2027): крышки при поражении не списываются.
+    expect(after.gold).toBe(100);
     expect(after.locationId).toBe('loc_shelter12');
     expect(after.dungeon).toBeNull();
     expect(after.travel).toBeNull();

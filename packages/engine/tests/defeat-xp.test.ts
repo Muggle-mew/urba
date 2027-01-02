@@ -26,7 +26,7 @@ describe('Опыт за поражение', () => {
     expect(result.leveledUp).toEqual([]);
   });
 
-  it('сначала возрождает с четвертью прежнего максимума HP, затем даёт уровень без лечения', () => {
+  it('сначала возрождает с четвертью прежнего максимума HP, затем даёт уровень без лечения и без штрафа крышек', () => {
     const game = acceptQuest(createInitialState('circuit', 'Дозор', 0, 0), 'qst_raiders').state;
     const fallen = { ...game, gold: 52, character: { ...game.character, hp: 0, spirit: 3, exp: 99 } };
     const { state, leveledUp } = applyDefeatWithXp(fallen, 45, 1234);
@@ -35,16 +35,18 @@ describe('Опыт за поражение', () => {
     expect(state.character).toMatchObject({
       hp: 19, hpUpdatedAt: 1234, spirit: 3, level: 2, exp: 4, freePoints: game.character.freePoints + 2,
     });
-    expect(state.gold).toBe(47);
+    // Решение автора (02.01.2027): штрафа крышек нет.
+    expect(state.gold).toBe(52);
     expect(state.quests).toEqual(game.quests);
   });
 
-  it('поражение у босса прекращает поход и возвращает в Убежище без трофеев', () => {
+  it('полевое поражение (applyDefeatWithXp) снимает поход и возвращает в Убежище без трофеев', () => {
     const game = enterDungeon(createInitialState('ark', 'Дозор', 0, 0), 'dungeon_bunker', 42);
     const { state } = applyDefeatWithXp(game, ENEMY_BY_ID.en_boss_psionic!.rewards.exp, 1234);
     expect(state.dungeon).toBeNull();
     expect(state.locationId).toBe('loc_shelter12');
     expect(state.character.exp).toBe(20);
+    expect(state.gold).toBe(game.gold);
     expect(state.inventory).toEqual(game.inventory);
   });
 

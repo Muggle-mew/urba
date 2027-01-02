@@ -1,4 +1,5 @@
-// E2E #21: пост О6 и пограничная дорога, присяга в v4, полный поход в Пепелище, поражение.
+// E2E #21: пост О6 и пограничная дорога, присяга в v4, полный поход в Пепелище,
+// полевое поражение и поражение в подземелье (герой остаётся в походе и повторяет бой).
 import { chromium } from 'playwright';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
@@ -153,8 +154,13 @@ try {
         const outcome = await fight(page);
         if (!outcome.includes('result-victory')) {
           died = true;
-          await page.getByRole('button', { name: 'Вернуться в локацию' }).click();
-          await page.waitForSelector('.world-location-shell');
+          const dungeonReturn = page.getByRole('button', { name: 'Вернуться в подземелье' });
+          if (await dungeonReturn.count()) {
+            await dungeonReturn.click();
+            await page.waitForSelector('.dungeon-shell', { timeout: 8000 });
+          } else {
+            await page.getByRole('button', { name: 'Вернуться в локацию' }).click();
+          }
           break;
         }
         await page.getByRole('button', { name: 'Вернуться в локацию' }).click();
@@ -219,14 +225,173 @@ try {
     await page.waitForSelector('.battle-panel');
     const outcome = await fight(page);
     check('D13', 'слабый герой проигрывает Дрону-стражу', outcome.includes('result-defeat'), outcome);
+    const resultText = (await page.locator('.result-card').innerText()).replace(/\s+/g, ' ');
     await page.getByRole('button', { name: 'Вернуться в локацию' }).click();
     await page.waitForSelector('.world-location-shell', { timeout: 10000 });
     const after = await page.evaluate(() => JSON.parse(localStorage.getItem('urba-save-v4') || 'null'));
-    check('D14', 'поражение: возрождение в Убежище 12, штраф 10% крышек, бой снят', after.locationId === 'loc_shelter12' && after.gold === before.gold - Math.floor(before.gold * 0.1) && after.battle === null);
+    check('D14', 'поражение в поле: возрождение в Убежище 12, крышки не списаны, бой снят, строки о штрафе нет', after.locationId === 'loc_shelter12' && after.gold === before.gold && after.battle === null && resultText.includes('Убежище 12') && !resultText.includes('Потеряно крышек'), `gold ${before.gold}→${after.gold}, text: ${resultText.slice(0, 90)}`);
     check('D15', 'поражение (#4): опыт 10% начислен', after.character.exp > 0 || after.character.level > 1, `exp ${after.character.exp}`);
     const newCard = after.world.encounters.loc_dump?.find((c) => c.species === 'en_drone_guard');
     check('D16', 'карточка Дрона обновлена (новый id)', Boolean(oldCardId && newCard && oldCardId !== newCard.id), `${oldCardId} → ${newCard?.id}`);
     await page.screenshot({ path: join(SHOTS, '07-after-defeat.png') });
+    await ctx.close();
+  }
+
+  // ---------- 5. Поражение в новом подземелье: герой остаётся в походе и комнате ----------
+  {
+    const { ctx, page } = await newHero(browser, 'Стойкий');
+    await page.evaluate(() => {
+      const s = JSON.parse(localStorage.getItem('urba-save-v4'));
+      s.character.level = 6;
+      s.character.exp = 0;
+      s.character.stats = { strength: 1, dexterity: 1, intuition: 1, intelligence: 1 };
+      s.character.freePoints = 0;
+      s.character.hp = 1;
+      s.character.spirit = 1;
+      s.locationId = 'loc_dump';
+      s.world.visited = ['loc_shelter12', 'loc_dump'];
+      s.world.permits = [];
+      s.gold = 100;
+      s.dungeon = null;
+      localStorage.setItem('urba-save-v4', JSON.stringify(s));
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.world-location-shell');
+    await page.locator('[data-dungeon-enter="dungeon_ashfield"]').click();
+    await page.waitForSelector('.dungeon-shell', { timeout: 10000 });
+
+    // Ищем боевую комнату: небоевые проходим, пока не появится «Сразиться».
+    let foundCombat = false;
+    for (let step = 0; step < 16; step += 1) {
+      if (!(await page.locator('.dungeon-shell').count())) break;
+      const actions = page.locator('.dungeon-actions');
+      if (await actions.locator('button', { hasText: 'Сразиться' }).count()) {
+        foundCombat = true;
+        break;
+      }
+      const current = await page.evaluate(() => JSON.parse(localStorage.getItem('urba-save-v4') || 'null').dungeon);
+      if (!current) break;
+      const action = actions.locator('button').first();
+      if (!(await action.count())) break;
+      await action.click();
+      // Ждём, пока комната будет отмечена пройденной и сохранение обновится.
+      await page.waitForFunction(
+        ({ floor, roomIndex }) => {
+          const s = JSON.parse(localStorage.getItem('urba-save-v4') || 'null');
+          return Boolean(s?.dungeon?.resolved?.includes(`f${floor}r${roomIndex}`));
+        },
+        { floor: current.floor, roomIndex: current.roomIndex },
+        { timeout: 5000 },
+      );
+      const advance = actions.locator('button', { hasText: 'Идти дальше' });
+      if (!(await advance.count())) break;
+      await advance.click();
+      await page.waitForFunction(
+        ({ floor, roomIndex }) => {
+          const s = JSON.parse(localStorage.getItem('urba-save-v4') || 'null');
+          return s?.dungeon && (s.dungeon.floor !== floor || s.dungeon.roomIndex !== roomIndex);
+        },
+        { floor: current.floor, roomIndex: current.roomIndex },
+        { timeout: 5000 },
+      );
+    }
+    check('D17', 'в Пепелище найдена боевая комната', foundCombat);
+    if (foundCombat) {
+      // Перед боем гарантируем 1 HP: иначе привал/восстановление могли бы вылечить героя.
+      await page.evaluate(() => {
+        const s = JSON.parse(localStorage.getItem('urba-save-v4'));
+        s.character.hp = 1;
+        s.character.hpUpdatedAt = Date.now();
+        s.character.spirit = 1;
+        s.character.exp = 0;
+        localStorage.setItem('urba-save-v4', JSON.stringify(s));
+      });
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('.dungeon-shell', { timeout: 10000 });
+      const before = await page.evaluate(() => JSON.parse(localStorage.getItem('urba-save-v4') || 'null'));
+      const fightBtn = page.locator('.dungeon-actions button', { hasText: 'Сразиться' });
+      check('D18', 'кнопка «Сразиться» доступна перед первым боем в подземелье', (await fightBtn.count()) === 1 && (await fightBtn.isEnabled()));
+      await fightBtn.click();
+      await page.waitForSelector('.battle-panel', { timeout: 8000 });
+      const inBattle = await page.evaluate(() => JSON.parse(localStorage.getItem('urba-save-v4') || 'null'));
+      const victoryExp = inBattle.battle.rewards.exp;
+      const playerMaxHp = inBattle.battle.player.maxHp;
+      const firstEnemy = {
+        id: inBattle.battle.enemyId,
+        name: inBattle.battle.enemy.name,
+        level: inBattle.battle.enemy.level,
+        maxHp: inBattle.battle.enemy.maxHp,
+      };
+      const outcome = await fight(page);
+      const resultText = (await page.locator('.result-card').innerText()).replace(/\s+/g, ' ');
+      check('D19', 'слабый герой проигрывает в подземелье', outcome.includes('result-defeat'), outcome);
+      check('D20', 'экран поражения в подземелье: без Убежища 12 и без строки о крышках', resultText.includes('остались в подземелье') && !resultText.includes('Убежище 12') && !resultText.includes('Потеряно крышек'), resultText.slice(0, 120));
+      const returnDungeon = page.getByRole('button', { name: 'Вернуться в подземелье' });
+      check('D21', 'кнопка возврата ведёт в подземелье', (await returnDungeon.count()) === 1);
+      // Дожидаемся записи состояния после поражения, чтобы не читать прошлый ход.
+      await page.waitForFunction(
+        () => {
+          const s = JSON.parse(localStorage.getItem('urba-save-v4') || 'null');
+          return Boolean(s) && s.battle === null && s.character.hp > 0;
+        },
+        null,
+        { timeout: 5000 },
+      );
+      await page.waitForTimeout(150);
+      const after = await page.evaluate(() => JSON.parse(localStorage.getItem('urba-save-v4') || 'null'));
+      const expectedExp = Math.round(victoryExp * 0.1);
+      check('D22', 'поражение в подземелье: поход и комната сохранены, бой снят, локация та же', after.dungeon !== null && JSON.stringify(after.dungeon) === JSON.stringify(before.dungeon) && after.battle === null && after.locationId === 'loc_dump', `dungeon ${JSON.stringify(before.dungeon)} → ${JSON.stringify(after.dungeon)}`);
+      check('D23', 'поражение в подземелье: HP 25%, крышки без изменений, опыт 10%', after.character.hp === Math.max(1, Math.round(playerMaxHp * 0.25)) && after.gold === before.gold && after.character.exp === expectedExp, `hp ${after.character.hp}/${playerMaxHp}, gold ${before.gold}→${after.gold}, exp ${after.character.exp} (ожидалось ${expectedExp})`);
+      // Аптечка (малый стимулятор) в окне поражения: +30 HP, не выше максимума.
+      const hpBeforePotion = after.character.hp;
+      const potion = page.locator('[data-consumable-id="p_small_stim"]');
+      const potionAvailable = (await potion.count()) > 0;
+      let hpAfterPotion = hpBeforePotion;
+      if (potionAvailable) {
+        await potion.click();
+        await page.waitForFunction(
+          (prev) => {
+            const s = JSON.parse(localStorage.getItem('urba-save-v4') || 'null');
+            return Boolean(s) && s.character.hp > prev;
+          },
+          hpBeforePotion,
+          { timeout: 5000 },
+        );
+        hpAfterPotion = (await page.evaluate(() => JSON.parse(localStorage.getItem('urba-save-v4') || 'null'))).character.hp;
+      }
+      check('D24', 'аптечка в окне поражения восстанавливает HP', potionAvailable && hpAfterPotion > hpBeforePotion && hpAfterPotion <= playerMaxHp, `hp ${hpBeforePotion}→${hpAfterPotion}`);
+      await returnDungeon.click();
+      await page.waitForSelector('.dungeon-shell', { timeout: 10000 });
+      const bannerText = (await page.locator('.dungeon-shell .banner').first().innerText().catch(() => '')).replace(/\s+/g, ' ');
+      check('D25', 'после возврата — экран подземелья и сообщение о поражении', bannerText.includes('Поражение') && bannerText.includes('повторить бой'), bannerText.slice(0, 120));
+      // Естественное восстановление вне боя в подземелье: +1 HP раз в 5 с (тикер WorldApp).
+      await page.waitForFunction(
+        (prev) => {
+          const s = JSON.parse(localStorage.getItem('urba-save-v4') || 'null');
+          return Boolean(s) && s.character.hp > prev;
+        },
+        hpAfterPotion,
+        { timeout: 12000 },
+      );
+      const recovered = await page.evaluate(() => JSON.parse(localStorage.getItem('urba-save-v4') || 'null'));
+      check('D26', 'в подземелье вне боя HP восстанавливается само', recovered.character.hp > hpAfterPotion && recovered.dungeon !== null, `hp ${hpAfterPotion}→${recovered.character.hp}`);
+      // Повторный бой с тем же врагом: комната не пройдена, кнопка «Сразиться» активна.
+      const refight = page.locator('.dungeon-actions button', { hasText: 'Сразиться' });
+      const refightReady = (await refight.count()) === 1 && (await refight.isEnabled());
+      await refight.click();
+      await page.waitForSelector('.battle-panel', { timeout: 8000 });
+      const rebattle = await page.evaluate(() => JSON.parse(localStorage.getItem('urba-save-v4') || 'null'));
+      const secondEnemy = rebattle.battle
+        ? {
+            id: rebattle.battle.enemyId,
+            name: rebattle.battle.enemy.name,
+            level: rebattle.battle.enemy.level,
+            maxHp: rebattle.battle.enemy.maxHp,
+          }
+        : null;
+      check('D27', 'повторный бой: тот же враг и комната, герой с восстановленным HP', refightReady && rebattle.battle?.status === 'ongoing' && JSON.stringify(secondEnemy) === JSON.stringify(firstEnemy) && JSON.stringify(rebattle.dungeon) === JSON.stringify(before.dungeon) && rebattle.battle.player.hp === rebattle.character.hp && rebattle.character.hp > after.character.hp, `враг ${JSON.stringify(firstEnemy)} → ${JSON.stringify(secondEnemy)}, hp ${rebattle.battle?.player?.hp}/${recovered.character.hp}`);
+      await page.screenshot({ path: join(SHOTS, '08-dungeon-defeat-refight.png') });
+    }
     await ctx.close();
   }
 } catch (e) {

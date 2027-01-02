@@ -111,11 +111,14 @@ describe('вход, выход и регенерация', () => {
     expect(enterDungeon(entered, BUNKER, 1).dungeon?.seed).toBe(4242);
   });
 
-  it('граничный: регенерация HP в подземелье отключена', () => {
+  it('решение 02.01.2027: регенерация HP в подземелье работает как обычно', () => {
     const entered = enterDungeon(baseState(), BUNKER, 4242);
     const hurt = { ...entered, character: { ...entered.character, hp: 1, hpUpdatedAt: 0 } };
     const later = BALANCE.recovery.intervalMs * 20;
-    expect(applyRecovery(hurt, later)).toBe(hurt);
+    const healed = applyRecovery(hurt, later);
+    expect(healed).not.toBe(hurt);
+    expect(healed.character.hp).toBe(1 + 20 * BALANCE.recovery.hpPerTick);
+    expect(healed.character.hpUpdatedAt).toBe(later);
   });
 
   it('нормальный: exitDungeon очищает подземелье, currentRoom вне подземелья — null', () => {

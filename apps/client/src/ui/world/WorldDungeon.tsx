@@ -2,6 +2,7 @@
 // босс в последней комнате; после победы над боссом комната отмечается и поход завершается вручную.
 import { useState } from 'react';
 import {
+  BALANCE,
   WORLD21_ENEMY_BY_ID,
   WORLD21_LOCATION_BY_ID,
   type DungeonRoomKind,
@@ -333,8 +334,10 @@ export function WorldDungeon({
             <div className="bar-fill" style={{ width: `${spiritPercent}%` }} />
           </div>
           <p className="hint-text small">
-            В подземелье здоровье не восстанавливается само по себе. Отдыхайте в комнатах с жаровней и не забывайте о
-            припасах. Награды выдаются после победы; при полной сумке предмет ждёт в отложенных наградах.
+            Вне боя здоровье восстанавливается само: +{BALANCE.recovery.hpPerTick} HP раз в{' '}
+            {Math.round(BALANCE.recovery.intervalMs / 1000)} с, в том числе в подземелье. Отдых у жаровни и припасы
+            помогут быстрее; после поражения герой остаётся здесь и может повторить бой. Награды выдаются после победы;
+            при полной сумке предмет ждёт в отложенных наградах.
           </p>
           <div className="hint-text small">
             Этаж {dungeon.floor + 1} из {def.floors}. При выходе прогресс похода теряется, добыча остаётся.

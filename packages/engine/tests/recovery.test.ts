@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE } from '@urba/shared';
 import type { GameState } from '@urba/shared';
-import { applyRecovery, createInitialState, enterDungeon, healAtHealer, healerCost, recalcDerived } from '@urba/engine';
+import {
+  applyRecovery,
+  createInitialState,
+  createWorldInitialState,
+  enterDungeon,
+  healAtHealer,
+  healerCost,
+  recalcDerived,
+  worldEnterDungeon,
+} from '@urba/engine';
 
 function damaged(): { state: GameState; maxHp: number } {
   const base = createInitialState('ark', 'Страж', 0);
@@ -42,11 +51,33 @@ describe('восстановление здоровья по времени', ()
     expect(res.character.hp).toBe(maxHp);
   });
 
-  it('ошибка/условие: во время подземелья восстановление отключено', () => {
-    const { state } = damaged();
+  it('решение 02.01.2027: вне боя в подземелье восстановление работает как обычно', () => {
+    const { state, maxHp } = damaged();
     const inDungeon = enterDungeon(state, 'dungeon_bunker', 7, 1000);
     const res = applyRecovery(inDungeon, 1000 + BALANCE.recovery.intervalMs * 100);
-    expect(res).toBe(inDungeon);
+    expect(res).not.toBe(inDungeon);
+    expect(res.character.hp).toBe(maxHp);
+    expect(res.character.hpUpdatedAt).toBe(1000 + BALANCE.recovery.intervalMs * 100);
+  });
+
+  it('решение 02.01.2027: в подземелье v4 вне боя HP восстанавливается от hpUpdatedAt', () => {
+    const base = createWorldInitialState('Страж', 0, 1000, 42);
+    const atDump: GameState = {
+      ...base,
+      locationId: 'loc_dump',
+      world: { ...base.world!, visited: [...base.world!.visited, 'loc_dump'] },
+    };
+    const inDungeon = worldEnterDungeon(atDump, 'dungeon_ashfield', 7, 1000);
+    const { maxHp } = recalcDerived(inDungeon.character, inDungeon.equipment);
+    const hurt: GameState = {
+      ...inDungeon,
+      character: { ...inDungeon.character, hp: maxHp - 10, hpUpdatedAt: 1000 },
+    };
+    const interval = BALANCE.recovery.intervalMs;
+    const healed = applyRecovery(hurt, 1000 + interval * 2 + 1);
+    expect(healed.character.hp).toBe(maxHp - 10 + 2 * BALANCE.recovery.hpPerTick);
+    expect(healed.character.hpUpdatedAt).toBe(1000 + interval * 2);
+    expect(healed.dungeon).toEqual(inDungeon.dungeon);
   });
 });
 

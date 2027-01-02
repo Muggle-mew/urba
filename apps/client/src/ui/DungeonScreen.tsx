@@ -364,8 +364,8 @@ export function DungeonScreen({
             <div className="bar-fill" style={{ width: `${spiritPercent}%` }} />
           </div>
           <p className="hint-text small">
-            В подземелье здоровье не восстанавливается само по себе. Отдыхайте в комнатах с жаровней и не забывайте о
-            припасах.
+            Вне боя здоровье восстанавливается само, в том числе в подземелье. Отдыхайте в комнатах с жаровней и не
+            забывайте о припасах.
           </p>
           <div className="hint-text small">
             Этаж {dungeon.floor + 1} из {def.floors}. Подземелье рассчитано на уровни {def.levelRange[0]}–{def.levelRange[1]}.

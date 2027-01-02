@@ -13,6 +13,7 @@ import type { BattleRewards, BattleState, EnemyDef, GameState, InventoryItem, Pl
 import {
   addItemById,
   advanceRoom,
+  applyDungeonDefeatWithXp,
   applyDefeatWithXp,
   applyRecovery,
   applyXp,
@@ -323,12 +324,21 @@ export default function App() {
       }
       playSound(leveledUp.length > 0 ? 'levelup' : 'victory', sound);
     } else if (next.status === 'defeat') {
-      const result = applyDefeatWithXp(g, next.rewards.exp);
+      // Решение автора (02.01.2027): в подземелье герой остаётся в том же походе и комнате,
+      // крышки за поражение не списываются; в поле — возврат в Убежище 12.
+      const defeatInDungeon = battleSource === 'dungeon' && Boolean(g.dungeon);
+      const result = defeatInDungeon
+        ? applyDungeonDefeatWithXp(g, next.rewards.exp)
+        : applyDefeatWithXp(g, next.rewards.exp);
       goldLost = g.gold - result.state.gold;
       g = result.state;
       rewards = result.rewards;
       leveledUp = result.leveledUp;
-      setBanner(`Вы возродились в «${LOCATION_BY_ID[STARTING_RESOURCES.startLocationId]?.name ?? 'Убежище 12'}». Потеряно крышек: ${goldLost}.`);
+      setBanner(
+        defeatInDungeon
+          ? 'Поражение. Вы остались в подземелье — можно восстановиться или использовать аптечку и повторить бой.'
+          : `Вы возродились в «${LOCATION_BY_ID[STARTING_RESOURCES.startLocationId]?.name ?? 'Убежище 12'}».`,
+      );
       playSound('defeat', sound);
     }
     commit(g);
@@ -547,6 +557,7 @@ export default function App() {
           onTurn={handleTurn}
           onClose={handleLeaveBattle}
           onUseItem={handleUseItem}
+          defeatInDungeon={battleSource === 'dungeon' && Boolean(game.dungeon)}
         />
       </>
     );

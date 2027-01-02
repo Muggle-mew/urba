@@ -1,34 +1,61 @@
-// Поражение: штраф крышек, возврат в стартовую локацию, часть здоровья. Вынесено из App для тестируемости.
+// Поражение: часть здоровья и 10% опыта победы; штрафа крышек нет (решение автора 02.01.2027).
+// Полевое поражение возвращает в Убежище 12, поражение в подземелье оставляет героя в том же походе.
 import { BALANCE, STARTING_RESOURCES, worldExpForLevel } from '@urba/shared';
 import type { GameState } from '@urba/shared';
 import { applyXp, expForLevel, recalcDerived } from './progression';
 
-/** Поражение: возврат в стартовый город, штраф крышек (10%), часть здоровья (25%). */
-export function applyDefeat(game: GameState, now: number = Date.now()): GameState {
-  const lost = Math.floor(game.gold * BALANCE.defeat.goldLossPercent);
+/** Здоровье после поражения: reviveHpPercent от максимума, но не меньше 1. */
+function defeatHp(game: GameState): number {
   const derivedMaxHp = recalcDerived(game.character, game.equipment).maxHp;
-  const hp = Math.max(1, Math.round(derivedMaxHp * BALANCE.defeat.reviveHpPercent));
+  return Math.max(1, Math.round(derivedMaxHp * BALANCE.defeat.reviveHpPercent));
+}
+
+/** Полевое поражение: возврат в Убежище 12, часть здоровья (25%), без штрафа крышек. */
+export function applyDefeat(game: GameState, now: number = Date.now()): GameState {
   return {
     ...game,
     locationId: STARTING_RESOURCES.startLocationId,
     travel: null,
     dungeon: null,
-    gold: Math.max(0, game.gold - lost),
-    character: { ...game.character, hp, hpUpdatedAt: now },
+    character: { ...game.character, hp: defeatHp(game), hpUpdatedAt: now },
   };
 }
 
-/** Сначала возрождение от прежнего максимума HP. Новый уровень не лечит героя. */
-export function applyDefeatWithXp(game: GameState, victoryExp: number, now: number = Date.now()) {
-  const revived = applyDefeat(game, now);
-  const result = applyXp(revived, Math.round(victoryExp * BALANCE.defeat.expPercent));
+/**
+ * Поражение в подземелье: герой остаётся в том же походе (dungeonId/seed/floor/roomIndex/resolved),
+ * локации и мире; бой и переход снимаются, здоровье — 25% максимума, крышки не меняются.
+ * Комната не отмечается пройденной, поэтому с тем же противником можно снова вступить в бой.
+ */
+export function applyDungeonDefeat(game: GameState, now: number = Date.now()): GameState {
+  return {
+    ...game,
+    battle: null,
+    battleSource: 'location',
+    travel: null,
+    character: { ...game.character, hp: defeatHp(game), hpUpdatedAt: now },
+  };
+}
+
+/** Общий расчёт опыта за поражение: 10% от опыта победы и отчёт о фактически начисленном. */
+function applyDefeatXp(state: GameState, victoryExp: number) {
+  const result = applyXp(state, Math.round(victoryExp * BALANCE.defeat.expPercent));
   // Учитываем и опыт, потраченный на уровни, и отсечение избытка на максимальном уровне.
   // #21: у мира v4 своя шкала до 30-го уровня; для неё и считаем потраченное.
-  const isWorld = revived.version >= 4;
+  const isWorld = state.version >= 4;
   const spent = result.leveledUp.reduce(
     (sum, level) => sum + (isWorld ? worldExpForLevel(level - 1) : expForLevel(level - 1)),
     0,
   );
-  const exp = spent + result.state.character.exp - revived.character.exp;
+  const exp = spent + result.state.character.exp - state.character.exp;
   return { ...result, rewards: { exp, gold: 0 } };
+}
+
+/** Сначала восстановление от прежнего максимума HP. Новый уровень не лечит героя. */
+export function applyDefeatWithXp(game: GameState, victoryExp: number, now: number = Date.now()) {
+  return applyDefeatXp(applyDefeat(game, now), victoryExp);
+}
+
+/** Поражение в подземелье с опытом: поход и комната сохраняются, бой снят. */
+export function applyDungeonDefeatWithXp(game: GameState, victoryExp: number, now: number = Date.now()) {
+  return applyDefeatXp(applyDungeonDefeat(game, now), victoryExp);
 }
