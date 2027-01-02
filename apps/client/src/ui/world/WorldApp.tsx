@@ -534,9 +534,14 @@ export default function WorldApp() {
   };
 
   /** #21: выбранные в бою зоны сохраняем сразу, чтобы F5 возвращал к тому же выбору. */
-  const handleZoneChange = (attackZones: AttackZone[], defenseZones: AttackZone[]) => {
+  const handleZoneChange = (attackZones: AttackZone[], defenseZones: AttackZone[], auto = false) => {
     if (!game || !battle) return;
-    const nextBattle: BattleState = { ...battle, selectedZones: { attackZones, defenseZones } };
+    // task-30: ручной выбор сохраняется, авто-рекомендации помечаются auto и пересчитываются
+    // при следующем ходе/загрузке.
+    const nextBattle: BattleState = {
+      ...battle,
+      selectedZones: { attackZones, defenseZones, ...(auto ? { auto: true } : {}) },
+    };
     setBattle(nextBattle);
     void commit({ ...game, battle: nextBattle, battleSource });
   };

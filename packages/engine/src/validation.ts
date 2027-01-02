@@ -77,6 +77,7 @@ export function isValidSavedBattle(value: unknown): boolean {
     // normalizeSavedBattleZones при загрузке.
     if (!isZoneList(attackZones, BALANCE.combat.attackZonesMax) && !isLegacyZoneList(attackZones)) return false;
     if (!isZoneList(defenseZones, BALANCE.combat.defenseZonesMax) && !isLegacyZoneList(defenseZones)) return false;
+    if (value.selectedZones.auto !== undefined && typeof value.selectedZones.auto !== 'boolean') return false;
   }
   return true;
 }
@@ -95,7 +96,10 @@ export function normalizeSavedBattleZones(battle: BattleState): BattleState {
   if (attackZones.length === selected.attackZones.length && defenseZones.length === selected.defenseZones.length) {
     return battle;
   }
-  return { ...battle, selectedZones: { attackZones, defenseZones } };
+  return {
+    ...battle,
+    selectedZones: { attackZones, defenseZones, ...(selected.auto !== undefined ? { auto: selected.auto } : {}) },
+  };
 }
 
 /** Структурная проверка активного похода: известное подземелье, seed, позиция, resolved. */

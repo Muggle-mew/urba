@@ -723,12 +723,17 @@ describe('#21 · сыворотка О3', () => {
     expect(worldCanDropRewardItem(otherFetchLike, 'q_drone_chip')).toBe(false);
   });
 
-  it('О3: награды — основной шлем всегда; альтернативы только если шлем уже есть (в сумке или надет); чужие варианты отклоняются', () => {
+  it('О3: награды — основной шлем всегда; альтернативы при наличии шлема (в т.ч. стартового «Дозора»); чужие варианты отклоняются', () => {
     let state = atLevel(base(), 3);
     state = addItems(state, [{ id: 'q_serum', uid: 'serum_opt' }]);
     state = accept(state, 'qst_serum');
-    // Без шлема — только основной вариант.
-    expect(worldQuestRewardOptions(state, 'qst_serum')).toEqual([
+    // task-30: стартовый «Дозор» уже включает шлем, поэтому альтернативы доступны сразу.
+    expect(state.equipment.head?.id).toBe('h_dust_helmet');
+    expect(worldQuestRewardOptions(state, 'qst_serum')).toHaveLength(4);
+    // Без шлема (снимаем стартовый) — только основной вариант.
+    const bare: GameState = { ...state, equipment: { ...state.equipment } };
+    delete bare.equipment.head;
+    expect(worldQuestRewardOptions(bare, 'qst_serum')).toEqual([
       { itemId: 'h_dust_helmet', name: 'Пылевой шлем', count: 1, isMain: true },
     ]);
     // О1 — только стимулятор; без предметной награды — пусто; чужое задание — пусто.
@@ -738,14 +743,14 @@ describe('#21 · сыворотка О3', () => {
     expect(worldQuestRewardOptions(state, 'qst_stretcher')).toEqual([]);
     expect(worldQuestRewardOptions(state, 'unknown')).toEqual([]);
     // Альтернатива недоступна без шлема: отказ, ничего не списано и не начислено.
-    const denied = worldCompleteQuest(state, 'qst_serum', 's_scrap_shield');
+    const denied = worldCompleteQuest(bare, 'qst_serum', 's_scrap_shield');
     expect(denied.ok).toBe(false);
     expect(denied.error).toContain('недоступен');
     expect(worldGetQuestState(denied.state, 'qst_serum')?.status).toBe('completed');
     expect(countId(denied.state, 'q_serum')).toBe(1);
     expect(countId(denied.state, 's_scrap_shield')).toBe(0);
     expect(denied.state.character.exp).toBe(0);
-    expect(denied.state.gold).toBe(state.gold);
+    expect(denied.state.gold).toBe(bare.gold);
     // Шлем в сумке — открываются три альтернативы.
     const withHelmet = addItems(state, [{ id: 'h_dust_helmet', uid: 'helmet_bag' }]);
     const options = worldQuestRewardOptions(withHelmet, 'qst_serum');

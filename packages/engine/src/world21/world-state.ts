@@ -3,17 +3,19 @@ import {
   WORLD21_ENCOUNTER_BY_NODE,
   WORLD21_ENEMY_BY_ID,
   WORLD21_LOCATION_BY_ID,
+  getWorldItemDef,
   worldEnemyRewards,
   worldBossRewards,
   type EncounterState,
   type EnemyDef,
+  type EquipSlot,
   type GameState,
   type WorldEncounterRow,
   type WorldState,
 } from '@urba/shared';
 import { createBattle } from '../combat';
 import { createRng } from '../rng';
-import { createStageAInitialState } from '../progression';
+import { createStageAInitialState, recalcDerived } from '../progression';
 
 function hashSeed(a: number, b: number, c: number): number {
   let h = (a ^ 0x9e3779b9) >>> 0;
@@ -225,6 +227,25 @@ export function createWorldInitialState(
   seed: number = (now ^ 0x51ed270b) >>> 0,
 ): GameState {
   const base = createStageAInitialState(name, avatarIndex, now);
+  // task-30 / решение автора 02.01.2027: новый герой v4 начинает в полном «Дозоре»
+  // (оружие и броня уже в base; добавляем щит, шлем, пояс и наколенники). Это выравнивает
+  // реальный старт с E-эталоном «серия» и не меняет legacy-старт v3.
+  const equipment: GameState['equipment'] = { ...base.equipment };
+  const starterGear: { slot: EquipSlot; id: string }[] = [
+    { slot: 'shield', id: 's_scrap_shield' },
+    { slot: 'head', id: 'h_dust_helmet' },
+    { slot: 'waist', id: 'b_scrap_belt' },
+    { slot: 'legs', id: 'l_knee_pads' },
+  ];
+  let starterSeq = 4; // base: it_1 — оружие, it_2 — броня, it_3 — расходник
+  for (const { slot, id } of starterGear) {
+    const def = getWorldItemDef(id);
+    if (def) equipment[slot] = { ...def, uid: `it_${starterSeq++}` };
+  }
+  const character = { ...base.character };
+  const derived = recalcDerived(character, equipment);
+  character.hp = derived.maxHp;
+  character.spirit = derived.maxSpirit;
   const world: WorldState = {
     schema: 1,
     seed: seed >>> 0,
@@ -237,6 +258,8 @@ export function createWorldInitialState(
   const initial: GameState = {
     ...base,
     version: 4,
+    equipment,
+    character,
     world,
     pendingRewards: [],
   };

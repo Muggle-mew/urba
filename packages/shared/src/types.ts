@@ -521,6 +521,11 @@ export interface BattleState {
   selectedZones?: {
     attackZones: AttackZone[];
     defenseZones: AttackZone[];
+    /**
+     * task-30: true — зоны подобраны автоматически («умные» рекомендации), а не игроком.
+     * При загрузке такие зоны пересчитываются; ручной выбор (false/не задано) сохраняется.
+     */
+    auto?: boolean;
   };
   log: LogEntry[];
   history: TurnHistory[];
@@ -536,6 +541,8 @@ export interface PlayerAction {
   selectedZones?: {
     attackZones: AttackZone[];
     defenseZones: AttackZone[];
+    /** task-30: см. BattleState.selectedZones — признак автоматического выбора зон. */
+    auto?: boolean;
   };
 }
 

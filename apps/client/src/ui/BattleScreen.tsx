@@ -13,7 +13,7 @@ import {
   ZONE_NAMES,
 } from '@urba/shared';
 import type { AttackZone, BattleState, GameState, PlayerAction } from '@urba/shared';
-import { isValidZoneSelection, recalcDerived, summarizeLastTurn, toggleZone } from '@urba/engine';
+import { isValidZoneSelection, recalcDerived, suggestPlayerZones, summarizeLastTurn, toggleZone } from '@urba/engine';
 import type { BattleSummary } from './App';
 
 interface Props {
@@ -24,7 +24,7 @@ interface Props {
   onClose: () => void;
   onUseItem: (uid: string) => void;
   /** #21: сохранить выбранные зоны в текущем бою (чтобы F5 не сбрасывал их). */
-  onZoneChange?: (attackZones: AttackZone[], defenseZones: AttackZone[]) => void;
+  onZoneChange?: (attackZones: AttackZone[], defenseZones: AttackZone[], auto?: boolean) => void;
   /** #21: скрыть обучающую подсказку до конца текущего боя и не показывать после F5. */
   onDismissTutorial?: () => void;
   /**
@@ -37,6 +37,23 @@ interface Props {
 const NON_STRIKE = new Set(NON_STRIKE_ABILITY_IDS);
 type MobileTab = 'zones' | 'abilities' | 'journal';
 
+/**
+ * task-30 / решение автора 02.01.2027: по умолчанию игра подставляет «умные» зоны —
+ * атаку в слабое место врага и защиту от наиболее вероятного удара. Ручной выбор
+ * (в т.ч. сохранённый после F5) сохраняется; авто-выбор пересчитывается каждый ход.
+ */
+function initialManualZones(battle: BattleState): { attackZones: AttackZone[]; defenseZones: AttackZone[] } | null {
+  const saved = battle.selectedZones;
+  const savedValid =
+    saved &&
+    isValidZoneSelection(saved.attackZones, BALANCE.combat.attackZonesMax) &&
+    isValidZoneSelection(saved.defenseZones, BALANCE.combat.defenseZonesMax);
+  if (saved && savedValid && saved.auto !== true) {
+    return { attackZones: [...saved.attackZones], defenseZones: [...saved.defenseZones] };
+  }
+  return null;
+}
+
 export function BattleScreen({
   battle,
   game,
@@ -48,17 +65,18 @@ export function BattleScreen({
   onDismissTutorial,
   defeatInDungeon = false,
 }: Props) {
-  // #21: восстанавливаем выбор текущего боя после F5; старые/повреждённые значения
-  // заменяем безопасными по умолчанию (одна зона — грудь). Старые пары из сохранения
-  // до загрузки уже сведены к одной зоне (normalizeWorldSave), здесь — страховка.
-  const [attackZones, setAttackZones] = useState<AttackZone[]>(() => {
-    const saved = battle.selectedZones?.attackZones;
-    return saved && isValidZoneSelection(saved, BALANCE.combat.attackZonesMax) ? [...saved] : [2];
-  });
-  const [defenseZones, setDefenseZones] = useState<AttackZone[]>(() => {
-    const saved = battle.selectedZones?.defenseZones;
-    return saved && isValidZoneSelection(saved, BALANCE.combat.defenseZonesMax) ? [...saved] : [2];
-  });
+  // #21 + task-30: восстанавливаем ручной выбор после F5; старые/повреждённые значения
+  // и новый бой получают «умные» рекомендации (атака — слабое место, защита — вероятный удар).
+  // Старые пары до загрузки сведены к одной зоне (normalizeWorldSave), здесь — страховка.
+  const [manualZones, setManualZones] = useState<{ attackZones: AttackZone[]; defenseZones: AttackZone[] } | null>(
+    () => initialManualZones(battle),
+  );
+  const zonesManual = manualZones !== null;
+  // Авто-рекомендации — вычисляемое значение (не состояние): пересчитываются на каждом
+  // изменении боя, как «умная» тактика в E-эталоне; ручной выбор хранится отдельно.
+  const suggestedZones = suggestPlayerZones(battle);
+  const attackZones = manualZones ? manualZones.attackZones : suggestedZones.attackZones;
+  const defenseZones = manualZones ? manualZones.defenseZones : suggestedZones.defenseZones;
   const [abilityId, setAbilityId] = useState<string>('');
   const [comboId, setComboId] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -128,13 +146,18 @@ export function BattleScreen({
 
   const toggleAttackZone = (zone: AttackZone) => {
     const next = toggleZone(attackZones, zone, BALANCE.combat.attackZonesMax);
-    setAttackZones(next);
+    setManualZones({ attackZones: next, defenseZones: [...defenseZones] });
     onZoneChange?.(next, defenseZones);
   };
   const toggleDefenseZone = (zone: AttackZone) => {
     const next = toggleZone(defenseZones, zone, BALANCE.combat.defenseZonesMax);
-    setDefenseZones(next);
+    setManualZones({ attackZones: [...attackZones], defenseZones: next });
     onZoneChange?.(attackZones, next);
+  };
+  const resetZonesToRecommendation = () => {
+    const suggested = suggestPlayerZones(battle);
+    setManualZones(null);
+    onZoneChange?.(suggested.attackZones, suggested.defenseZones, true);
   };
 
   const canAct = (): boolean => {
@@ -162,7 +185,11 @@ export function BattleScreen({
       defenseZones: [...defenseZones],
       abilityId: abilityId || undefined,
       comboId: comboId || undefined,
-      selectedZones: { attackZones: [...attackZones], defenseZones: [...defenseZones] },
+      selectedZones: {
+        attackZones: [...attackZones],
+        defenseZones: [...defenseZones],
+        ...(zonesManual ? {} : { auto: true }),
+      },
     };
     onTurn(action);
     // Приём действует один ход, выбранные зоны сохраняются.
@@ -384,7 +411,8 @@ export function BattleScreen({
                 )}
                 <p>
                   Выбранная зона атаки бьёт по противнику в этот ход (в неё же бьют приёмы и все шаги связки), а
-                  выбранная зона защиты работает по его ответному удару.
+                  выбранная зона защиты работает по его ответному удару. Если вы ещё не выбирали зоны вручную,
+                  игра сама подставляет рекомендации: атаку — в слабое место врага, защиту — от наиболее вероятного удара.
                 </p>
           <button
             type="button"
@@ -436,6 +464,21 @@ export function BattleScreen({
                 Удары в защищённую зону блокируются: урон снижается на {Math.round(BALANCE.combat.blockReduction * 100)}% (шанс
                 пробить блок — {Math.round(BALANCE.combat.blockBreakChance * 100)}%). После блока вычитается броня зоны.
               </div>
+              <div className="hint-text small">
+                {zonesManual
+                  ? 'Зоны выбраны вручную. Рекомендации: атака — по слабому месту врага, защита — по наиболее вероятной зоне его удара.'
+                  : 'Рекомендации подобраны автоматически: атака — по слабому месту врага, защита — по наиболее вероятной зоне его удара. Нажмите на зону, чтобы выбрать вручную.'}
+              </div>
+              {zonesManual && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-small"
+                  disabled={ended}
+                  onClick={resetZonesToRecommendation}
+                >
+                  Вернуть рекомендации
+                </button>
+              )}
             </div>
 
             {hasSpecial && (

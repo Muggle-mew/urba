@@ -10,6 +10,7 @@ export * from './quests';
 export * from './recovery';
 export * from './dungeon';
 export * from './combat';
+export * from './combat-advice';
 export * from './defeat';
 export * from './world';
 export * from './oath';
