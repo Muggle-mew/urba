@@ -60,6 +60,8 @@ try {
     const oldRaiderCardId = await page.locator('.encounter-card[data-species="en_raider"]').getAttribute('data-encounter-id');
 
     // Бой с рейдером (при поражении — повтор, пока не победим: это проверка награды и карточки).
+    // Поражение в поле возвращает героя в Убежище 12 с 25% HP: между попытками даём восстановиться
+    // обычным путём (applyRecovery), сдвигая hpUpdatedAt в прошлое, иначе серия поражений флакует.
     let outcome = '';
     for (let attempt = 1; attempt <= 6; attempt++) {
       await page.locator('.encounter-card[data-species="en_raider"] button').click();
@@ -69,6 +71,17 @@ try {
       outcome = await fight(page);
       if (outcome.includes('result-victory')) break;
       await page.getByRole('button', { name: 'Вернуться в локацию' }).click();
+      await page.waitForSelector('.world-location-shell');
+      await page.waitForFunction(() => {
+        const s = JSON.parse(localStorage.getItem('urba-save-v4') || 'null');
+        return Boolean(s) && !s.battle;
+      });
+      await page.evaluate(() => {
+        const s = JSON.parse(localStorage.getItem('urba-save-v4'));
+        s.character.hpUpdatedAt = Date.now() - 3_600_000;
+        localStorage.setItem('urba-save-v4', JSON.stringify(s));
+      });
+      await page.reload({ waitUntil: 'domcontentloaded' });
       await page.waitForSelector('.world-location-shell');
     }
     check('A3', 'бой с рейдером завершён победой', outcome.includes('result-victory'), outcome);
