@@ -202,7 +202,7 @@ try {
     await ctx.close();
   }
 
-  // ---------- 4. Поражение в новом полевом бою (замена карточки, возрождение) ----------
+  // ---------- 4. Поражение в новом полевом бою: герой остаётся в той же локации, карточка врага сохраняется ----------
   {
     const { ctx, page } = await newHero(browser, 'Слабый');
     await page.evaluate(() => {
@@ -229,10 +229,10 @@ try {
     await page.getByRole('button', { name: 'Вернуться в локацию' }).click();
     await page.waitForSelector('.world-location-shell', { timeout: 10000 });
     const after = await page.evaluate(() => JSON.parse(localStorage.getItem('urba-save-v4') || 'null'));
-    check('D14', 'поражение в поле: возрождение в Убежище 12, крышки не списаны, бой снят, строки о штрафе нет', after.locationId === 'loc_shelter12' && after.gold === before.gold && after.battle === null && resultText.includes('Убежище 12') && !resultText.includes('Потеряно крышек'), `gold ${before.gold}→${after.gold}, text: ${resultText.slice(0, 90)}`);
+    check('D14', 'поражение в поле: герой остался в той же локации, крышки не списаны, бой снят, строки о штрафе нет', after.locationId === 'loc_dump' && after.gold === before.gold && after.battle === null && resultText.includes('остались в той же локации') && !resultText.includes('Убежище 12') && !resultText.includes('Потеряно крышек'), `loc ${before.locationId}→${after.locationId}, gold ${before.gold}→${after.gold}, text: ${resultText.slice(0, 110)}`);
     check('D15', 'поражение (#4): опыт 10% начислен', after.character.exp > 0 || after.character.level > 1, `exp ${after.character.exp}`);
     const newCard = after.world.encounters.loc_dump?.find((c) => c.species === 'en_drone_guard');
-    check('D16', 'карточка Дрона обновлена (новый id)', Boolean(oldCardId && newCard && oldCardId !== newCard.id), `${oldCardId} → ${newCard?.id}`);
+    check('D16', 'карточка Дрона сохранилась (тот же id) — с тем же врагом можно повторить бой', Boolean(oldCardId && newCard && oldCardId === newCard.id), `${oldCardId} → ${newCard?.id}`);
     await page.screenshot({ path: join(SHOTS, '07-after-defeat.png') });
     await ctx.close();
   }

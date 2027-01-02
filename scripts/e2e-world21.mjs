@@ -60,8 +60,9 @@ try {
     const oldRaiderCardId = await page.locator('.encounter-card[data-species="en_raider"]').getAttribute('data-encounter-id');
 
     // Бой с рейдером (при поражении — повтор, пока не победим: это проверка награды и карточки).
-    // Поражение в поле возвращает героя в Убежище 12 с 25% HP: между попытками даём восстановиться
-    // обычным путём (applyRecovery), сдвигая hpUpdatedAt в прошлое, иначе серия поражений флакует.
+    // Поражение в поле оставляет героя в той же локации с 25% HP (карточка врага сохраняется):
+    // между попытками даём восстановиться обычным путём (applyRecovery), сдвигая hpUpdatedAt
+    // в прошлое, иначе серия поражений флакует.
     let outcome = '';
     for (let attempt = 1; attempt <= 6; attempt++) {
       await page.locator('.encounter-card[data-species="en_raider"] button').click();

@@ -22,6 +22,7 @@ import {
   advanceRoom as legacyAdvanceRoom,
   applyDungeonDefeatWithXp,
   applyDefeatWithXp,
+  applyFieldDefeatWithXp,
   applyRecovery,
   consumeItem,
   createBattle,
@@ -656,12 +657,17 @@ export default function WorldApp() {
       }
       playSound(leveledUp.length > 0 ? 'levelup' : 'victory', sound);
     } else if (next.status === 'defeat') {
-      // Решение автора (02.01.2027): в подземелье герой остаётся в том же походе и комнате,
-      // бой снимается; можно восстановиться/использовать аптечку и повторить бой с тем же врагом.
+      // Решение автора (02.01.2027, уточнено): после любого поражения герой остаётся в той
+      // локации, где шёл бой. В подземелье сохраняются поход и комната; в поле — локация и
+      // карточка встречи (можно восстановиться/использовать аптечку и повторить бой).
+      // Legacy-бои v3 при переносе сохраняют прежнее поведение (возврат в Убежище 12).
       const defeatInDungeon = battleSource === 'dungeon' && Boolean(g.dungeon);
+      const legacyFieldDefeat = !defeatInDungeon && battle.rules !== 'v4';
       const result = defeatInDungeon
         ? applyDungeonDefeatWithXp(g, next.rewards.exp)
-        : applyDefeatWithXp(g, next.rewards.exp);
+        : legacyFieldDefeat
+          ? applyDefeatWithXp(g, next.rewards.exp)
+          : applyFieldDefeatWithXp(g, next.rewards.exp);
       g = result.state;
       rewards = result.rewards;
       leveledUp = result.leveledUp;
@@ -669,12 +675,12 @@ export default function WorldApp() {
         setBanner(
           'Поражение. Вы остались в подземелье — можно восстановиться или использовать аптечку и повторить бой.',
         );
-      } else {
-        // В новом мире поражение в полевом бою тоже заменяет карточку встречи.
-        if (battleSource === 'location' && battle.rules === 'v4' && battle.encounterId) {
-          g = worldResolveEncounter(g, battle.encounterId);
-        }
+      } else if (legacyFieldDefeat) {
         setBanner('Вы возродились в «Убежище 12».');
+      } else {
+        setBanner(
+          `Поражение. Вы остались в локации «${locationName(g.locationId)}» — можно восстановиться или использовать аптечку и повторить бой.`,
+        );
       }
       playSound('defeat', sound);
     } else {

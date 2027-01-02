@@ -4,9 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { BALANCE } from '@urba/shared';
 import type { GameState } from '@urba/shared';
 import {
-  applyDefeatWithXp,
   applyDungeonDefeat,
   applyDungeonDefeatWithXp,
+  applyFieldDefeatWithXp,
   createStageAInitialState,
   createWorldDungeonBattle,
   createWorldInitialState,
@@ -40,7 +40,7 @@ function combatSeed(dungeonId = 'dungeon_ashfield'): number {
 }
 
 describe('поражение в подземелье (решение 02.01.2027)', () => {
-  it('полевое поражение: без штрафа крышек, 10% опыта, 25% HP, Убежище 12 и снятый поход', () => {
+  it('полевое поражение v4: герой остаётся в той же локации; без штрафа крышек, 10% опыта, 25% HP, поход снят', () => {
     const seed = combatSeed();
     const entered = worldEnterDungeon({ ...atDump(), gold: 123 }, 'dungeon_ashfield', seed, 2000);
     const state: GameState = {
@@ -50,8 +50,8 @@ describe('поражение в подземелье (решение 02.01.2027)
       character: { ...entered.character, hp: 0, exp: 0 },
     };
     const maxHp = recalcDerived(state.character, state.equipment).maxHp;
-    const res = applyDefeatWithXp(state, 45, NOW);
-    expect(res.state.locationId).toBe('loc_shelter12');
+    const res = applyFieldDefeatWithXp(state, 45, NOW);
+    expect(res.state.locationId).toBe('loc_dump');
     expect(res.state.dungeon).toBeNull();
     expect(res.state.travel).toBeNull();
     expect(res.state.gold).toBe(123);

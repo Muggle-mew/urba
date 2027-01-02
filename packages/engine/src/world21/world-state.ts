@@ -214,8 +214,8 @@ export function createWorldEncounterBattle(state: GameState, encounterId: string
   });
 }
 
-/** Отметка завершённой встречи: заменяет карточку (победа, поражение или ничья). */
-export function worldResolveEncounter(state: GameState, encounterId: string): GameState {
+  /** Отметка завершённой встречи: заменяет карточку после победы или ничьей. После поражения в поле карточка остаётся. */
+  export function worldResolveEncounter(state: GameState, encounterId: string): GameState {
   return worldRegenerateEncounter(state, encounterId);
 }
 
