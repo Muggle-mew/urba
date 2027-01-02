@@ -361,7 +361,7 @@ export function WorldLocation({
           <section className="world-section" aria-label="Встречи в локации">
             <div className="panel-head">
               <h2 className="section-title">Встречи</h2>
-              <span className="hint-text small">Уровень и вид фиксируются до боя; после исхода карточка обновляется.</span>
+            <span className="hint-text small">Уровень и вид фиксируются до боя; после победы или ничьей карточка обновляется, после поражения враг остаётся.</span>
             </div>
             {encounters.length === 0 ? (
               <p className="hint-text small">В этой локации сейчас нет встреч.</p>
