@@ -592,8 +592,8 @@ try {
     const kuznyaDungeon = normalize(await page.locator('.dungeon-card').first().innerText());
     check(
       'F1',
-      'экран Кузни: «Уровни 22–26», нет «Уровни ур.» и двойных точек',
-      kuznyaDungeon.includes('Уровни 22–26') && !kuznyaText.includes('Уровни ур.') && !kuznyaText.includes('..'),
+  'экран Кузни: «Уровни 24–26» (task-28), нет «Уровни ур.» и двойных точек',
+  kuznyaDungeon.includes('Уровни 24–26') && !kuznyaText.includes('Уровни ур.') && !kuznyaText.includes('..'),
       kuznyaDungeon.slice(0, 90),
     );
     await page.screenshot({ path: join(SHOTS, 'F1-kuznya-location.png') });

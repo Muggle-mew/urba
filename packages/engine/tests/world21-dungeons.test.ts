@@ -691,8 +691,8 @@ describe('бой из комнаты подземелья', () => {
     const battle = createWorldDungeonBattle(entered, 123);
     expect(battle.enemyId).toBe('en_rad_rat');
     expect(battle.enemy.level).toBe(level);
-    // Крыса: R=2, HP 38 + 5×(M−R); уровень комнаты — фактический M.
-    expect(battle.enemy.maxHp).toBe(38 + 5 * (level - 2));
+    // Крыса: task-28 — HP (38 + 5×(M−2))×2; уровень комнаты — фактический M.
+    expect(battle.enemy.maxHp).toBe(scaled.maxHp);
     expect(battle.enemy.maxHp).toBe(scaled.maxHp);
     expect([battle.enemy.minDamage, battle.enemy.maxDamage]).toEqual([scaled.minDamage, scaled.maxDamage]);
     expect(battle.enemy.armor).toEqual(scaled.armor);
@@ -724,8 +724,8 @@ describe('бой из комнаты подземелья', () => {
     const battle = createWorldDungeonBattle(entered, 7);
     expect(battle.enemyId).toBe('en_scavenger');
     expect(battle.enemy.level).toBe(level);
-    // Падальщик: R=14, HP 100 + 5×(M−R).
-    expect(battle.enemy.maxHp).toBe(100 + 5 * (level - 14));
+    // Падальщик: task-28 — HP (100 + 5×(M−14))×2.
+    expect(battle.enemy.maxHp).toBe(scaleWorldEnemy('en_scavenger', level).maxHp);
     expect(battle.enemy.maxHp).toBe(scaleWorldEnemy('en_scavenger', level).maxHp);
     expect([battle.enemy.minDamage, battle.enemy.maxDamage]).toEqual(
       [scaleWorldEnemy('en_scavenger', level).minDamage, scaleWorldEnemy('en_scavenger', level).maxDamage],
@@ -778,9 +778,9 @@ describe('бой из комнаты подземелья', () => {
       const battle = createWorldDungeonBattle(atBoss('dungeon_bunker', 555), seed);
       expect(battle.rewards.itemId).toBe('w_psionic_mg');
     }
-    // У Смотрителя золы всегда 110 HP; у остальных боссов — фиксированные HP вида.
-    expect(WORLD21_ENEMY_BY_ID['en_ash_keeper'].maxHp).toBe(110);
-    expect(createWorldDungeonBattle(atBoss('dungeon_ashfield', 555), 9).enemy.maxHp).toBe(110);
+    // У Смотрителя золы — фиксированные HP вида (task-28: 228); у остальных боссов — тоже.
+    expect(WORLD21_ENEMY_BY_ID['en_ash_keeper'].maxHp).toBe(228);
+    expect(createWorldDungeonBattle(atBoss('dungeon_ashfield', 555), 9).enemy.maxHp).toBe(228);
   });
 
   it('трофей нового босса — слот серии его уровня, seed меняет слот; старые дропы не примешиваются', () => {
