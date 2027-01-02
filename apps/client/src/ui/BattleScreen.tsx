@@ -27,12 +27,27 @@ interface Props {
   onZoneChange?: (attackZones: AttackZone[], defenseZones: AttackZone[]) => void;
   /** #21: скрыть обучающую подсказку до конца текущего боя и не показывать после F5. */
   onDismissTutorial?: () => void;
+  /**
+   * Решение автора (02.01.2027): поражение в подземелье не выбрасывает героя в Убежище —
+   * он остаётся в том же походе и может повторить бой. Меняет текст поражения и кнопку возврата.
+   */
+  defeatInDungeon?: boolean;
 }
 
 const NON_STRIKE = new Set(NON_STRIKE_ABILITY_IDS);
 type MobileTab = 'zones' | 'abilities' | 'journal';
 
-export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem, onZoneChange, onDismissTutorial }: Props) {
+export function BattleScreen({
+  battle,
+  game,
+  summary,
+  onTurn,
+  onClose,
+  onUseItem,
+  onZoneChange,
+  onDismissTutorial,
+  defeatInDungeon = false,
+}: Props) {
   // #21: восстанавливаем выбор текущего боя после F5; старые/повреждённые значения
   // заменяем безопасными по умолчанию (одна зона — грудь). Старые пары из сохранения
   // до загрузки уже сведены к одной зоне (normalizeWorldSave), здесь — страховка.
@@ -65,6 +80,7 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
   const prevHp = useRef<{ player: number; enemy: number }>({ player: battle.player.hp, enemy: battle.enemy.hp });
 
   const ended = battle.status !== 'ongoing';
+  const dungeonDefeat = ended && battle.status === 'defeat' && defeatInDungeon;
 
   useEffect(() => {
     if (logOpen && logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
@@ -536,11 +552,15 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
             {battle.status === 'defeat' && (
               <>
                 <h2 className="result-title">Поражение</h2>
-                <p>Пустошь берёт своё. Вы возрождаетесь в «Убежище 12» с ослабленным здоровьем.</p>
+                <p>
+                  {dungeonDefeat
+                    ? 'Вы остались в подземелье. Восстановитесь или используйте аптечку и повторите бой — противник ждёт на том же этапе.'
+                    : 'Пустошь берёт своё. Вы возрождаетесь в «Убежище 12» с ослабленным здоровьем.'}
+                </p>
                 {summary && (
                   <ul className="result-list">
                     <li>Опыт: +{summary.rewards.exp}</li>
-                    <li>Потеряно крышек: {summary.goldLost}</li>
+                    {summary.goldLost > 0 && <li>Потеряно крышек: {summary.goldLost}</li>}
                     {summary.leveledUp.length > 0 && (
                       <li className="result-levelup">
                         Новый уровень: {summary.leveledUp.join(', ')}! Свободных очков: {game.character.freePoints}
@@ -592,7 +612,7 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
             </div>
             <div className="modal-actions">
               <button type="button" className="btn btn-primary" onClick={onClose}>
-                Вернуться в локацию
+                {dungeonDefeat ? 'Вернуться в подземелье' : 'Вернуться в локацию'}
               </button>
             </div>
           </div>

@@ -20,6 +20,7 @@ import {
 } from '@urba/shared';
 import {
   advanceRoom as legacyAdvanceRoom,
+  applyDungeonDefeatWithXp,
   applyDefeatWithXp,
   applyRecovery,
   consumeItem,
@@ -650,16 +651,26 @@ export default function WorldApp() {
       }
       playSound(leveledUp.length > 0 ? 'levelup' : 'victory', sound);
     } else if (next.status === 'defeat') {
-      const result = applyDefeatWithXp(g, next.rewards.exp);
-      goldLost = g.gold - result.state.gold;
+      // Решение автора (02.01.2027): в подземелье герой остаётся в том же походе и комнате,
+      // бой снимается; можно восстановиться/использовать аптечку и повторить бой с тем же врагом.
+      const defeatInDungeon = battleSource === 'dungeon' && Boolean(g.dungeon);
+      const result = defeatInDungeon
+        ? applyDungeonDefeatWithXp(g, next.rewards.exp)
+        : applyDefeatWithXp(g, next.rewards.exp);
       g = result.state;
       rewards = result.rewards;
       leveledUp = result.leveledUp;
-      // В новом мире поражение в полевом бою тоже заменяет карточку встречи.
-      if (battleSource === 'location' && battle.rules === 'v4' && battle.encounterId) {
-        g = worldResolveEncounter(g, battle.encounterId);
+      if (defeatInDungeon) {
+        setBanner(
+          'Поражение. Вы остались в подземелье — можно восстановиться или использовать аптечку и повторить бой.',
+        );
+      } else {
+        // В новом мире поражение в полевом бою тоже заменяет карточку встречи.
+        if (battleSource === 'location' && battle.rules === 'v4' && battle.encounterId) {
+          g = worldResolveEncounter(g, battle.encounterId);
+        }
+        setBanner('Вы возродились в «Убежище 12».');
       }
-      setBanner('Вы возродились в «Убежище 12». Потеряно крышек: ' + goldLost + '.');
       playSound('defeat', sound);
     } else {
       // Ничья: без наград; полевая карточка в новом мире обновляется, комната похода остаётся непройденной.
@@ -913,6 +924,7 @@ export default function WorldApp() {
         onUseItem={handleUseItem}
         onZoneChange={handleZoneChange}
         onDismissTutorial={handleDismissTutorial}
+        defeatInDungeon={battleSource === 'dungeon' && Boolean(game.dungeon)}
       />
     );
   } else if (screen === 'inventory') {

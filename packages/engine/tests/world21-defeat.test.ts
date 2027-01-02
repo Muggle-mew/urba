@@ -1,8 +1,15 @@
 // #21 / #4: опыт за поражение в мире v4 (10% от опыта победы) и корректный расчёт при повышении уровня.
 import { describe, expect, it } from 'vitest';
-import { worldExpForLevel } from '@urba/shared';
+import { BALANCE, worldExpForLevel } from '@urba/shared';
 import type { GameState } from '@urba/shared';
-import { applyDefeatWithXp, applyXp, createStageAInitialState, createWorldInitialState, expForLevel } from '@urba/engine';
+import {
+  applyDefeatWithXp,
+  applyXp,
+  createStageAInitialState,
+  createWorldInitialState,
+  expForLevel,
+  recalcDerived,
+} from '@urba/engine';
 
 function worldHero(level = 1, exp = 0, gold = 100): GameState {
   const base = createWorldInitialState('Поражение', 0, 1_000, 42);
@@ -10,19 +17,39 @@ function worldHero(level = 1, exp = 0, gold = 100): GameState {
 }
 
 describe('#21 / #4 · поражение в мире v4', () => {
-  it('даёт 10% опыта победы, округляя по математике; крышки −10%, возрождение в Убежище', () => {
+  it('даёт 10% опыта победы, округляя по математике; крышки не списываются, возрождение в Убежище', () => {
     const state = worldHero(1, 0, 100);
     const before = state.character;
+    const maxHp = recalcDerived(state.character, state.equipment).maxHp;
     const res = applyDefeatWithXp(state, 45);
     // 45 × 0.1 = 4,5 → 5 опыта; старый порог 100 не достигнут.
     expect(res.rewards.exp).toBe(5);
     expect(res.state.character.exp).toBe(5);
     expect(res.state.character.level).toBe(1);
     expect(res.state.locationId).toBe('loc_shelter12');
-    expect(res.state.gold).toBe(90);
+    // Решение автора (02.01.2027): крышки при поражении не списываются.
+    expect(res.state.gold).toBe(100);
     expect(res.state.world).toBeTruthy();
-    expect(res.state.character.hp).toBeGreaterThan(0);
+    expect(res.state.character.hp).toBe(Math.max(1, Math.round(maxHp * BALANCE.defeat.reviveHpPercent)));
     expect(res.state.character.hp).toBeLessThanOrEqual(before.hp);
+  });
+
+  it('полевое поражение снимает поход и переход, сохраняя мир и крышки', () => {
+    const base = worldHero(1, 0, 100);
+    const state: GameState = {
+      ...base,
+      locationId: 'loc_dump',
+      gold: 123,
+      travel: { fromId: 'loc_shelter12', toId: 'loc_dump', startedAt: 0, endsAt: 1000 },
+      dungeon: { dungeonId: 'dungeon_ashfield', seed: 42, floor: 1, roomIndex: 2, resolved: ['f0r0'], rules: 'v4' },
+    };
+    const res = applyDefeatWithXp(state, 100, 5000);
+    expect(res.state.locationId).toBe('loc_shelter12');
+    expect(res.state.dungeon).toBeNull();
+    expect(res.state.travel).toBeNull();
+    expect(res.state.gold).toBe(123);
+    expect(res.state.world).toBe(base.world);
+    expect(res.state.character.hpUpdatedAt).toBe(5000);
   });
 
   it('при переходе на новый уровень от поражения показывает ровно начисленный опыт (новая шкала)', () => {
