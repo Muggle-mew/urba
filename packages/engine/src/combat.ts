@@ -67,6 +67,30 @@ export function armorForAggressive(armor: Record<AttackZone, number>): AttackZon
   return best;
 }
 
+const ALL_ZONES: readonly AttackZone[] = [1, 2, 3, 4];
+
+/**
+ * Случайная зона из 1–4, отличная от excluded. «Иначе случайная» в решении автора
+ * (02.01.2027) означает одну из трёх остальных зон: только тогда фактическая доля
+ * предпочтительной зоны равна ровно p, а не p + (1−p)/4 (73,75% при p = 0.65).
+ */
+function randomOtherZone(excluded: AttackZone, rng: Rng): AttackZone {
+  const others = ALL_ZONES.filter((z) => z !== excluded);
+  return others[rng.int(0, others.length - 1)];
+}
+
+/**
+ * Защита тактического ИИ на следующий ход: с вероятностью tacticalDefenseRepeatChance
+ * защищается зона последней атаки игрока, иначе — равновероятно одна из трёх остальных
+ * зон. Если атаки не было (зона неизвестна), выбирается случайная зона 1–4. Защита
+ * самого первого хода без истории задаётся в resolveTurn значением по умолчанию [2].
+ */
+function chooseTacticalDefenseZone(lastAttackZone: AttackZone | undefined, rng: Rng): AttackZone {
+  if (lastAttackZone === undefined) return rng.int(1, 4) as AttackZone;
+  if (rng.chance(C.tacticalDefenseRepeatChance)) return lastAttackZone;
+  return randomOtherZone(lastAttackZone, rng);
+}
+
 function pushLog(battle: BattleState, text: string, tone: LogTone = 'normal'): void {
   battle.log.push({ id: battle.log.length + 1, turn: battle.turn, text, tone });
 }
@@ -360,19 +384,36 @@ function pickAbility(enemy: Combatant, kind: AbilityDef['kind']): string | undef
   return undefined;
 }
 
+/**
+ * Действие врага. history — завершённые ходы до текущего: по ней выбирается атака
+ * (tactical избегает зон, которые игрок защищал в последнем ходу истории).
+ * currentPlayerAttackZones — фактическая атака игрока в только что завершившемся ходу;
+ * resolveTurn передаёт её, чтобы защита на следующий ход (она попадёт в history[t]
+ * и будет применена в ходу t+1) выбиралась по атаке хода t. Без параметра (прямой
+ * вызов) защита tactical строится по последней записи history.
+ *
+ * Защита tactical (решение автора 02.01.2027): с вероятностью
+ * tacticalDefenseRepeatChance — зона последней атаки игрока, иначе — равновероятно
+ * одна из трёх остальных зон; если атаки не было — случайная зона 1–4.
+ * Атака aggressive: с вероятностью aggressiveWeakZoneChance — зона минимальной брони
+ * (armorForAggressive), иначе — равновероятно одна из трёх остальных зон.
+ * Defensive не изменён: одна случайная атака и одна случайная защита.
+ */
 export function aiChooseAction(
   enemy: Combatant,
   behavior: EnemyBehavior,
   history: TurnHistory[],
   playerArmor: Record<AttackZone, number>,
   rng: Rng,
+  currentPlayerAttackZones?: AttackZone[],
 ): AiAction {
   const last = history.length > 0 ? history[history.length - 1] : undefined;
 
   // Одна зона у всех противников и боссов: атака и защита — всегда ровно по одной зоне,
   // пары и смежность не выбираются. Обычная атака и атакующая способность бьют в неё же.
   if (behavior === 'aggressive') {
-    const target = armorForAggressive(playerArmor);
+    const weak = armorForAggressive(playerArmor);
+    const target = rng.chance(C.aggressiveWeakZoneChance) ? weak : randomOtherZone(weak, rng);
     const attackZones: AttackZone[] = [target];
     const defenseZones: AttackZone[] = [rng.int(1, 4) as AttackZone];
     let abilityId: string | undefined;
@@ -389,17 +430,19 @@ export function aiChooseAction(
     return { attackZones, defenseZones, abilityId };
   }
 
-  // tactical: учитывает прошлые действия игрока — защищает одну зону его последней атаки.
-  let defenseZones: AttackZone[] = [];
-  if (last && last.playerAttackZones.length > 0) {
-    // В истории нового формата зона одна; у старых сохранений с парой берём последнюю
-    // атакованную зону — так прежний бой продолжает работать без экрана восстановления.
-    defenseZones = [last.playerAttackZones[last.playerAttackZones.length - 1]];
-  }
-  if (defenseZones.length === 0) {
-    defenseZones = [rng.int(1, 4) as AttackZone];
-  }
+  // tactical: защита на следующий ход зависит от последней атаки игрока (см. JSDoc).
+  // Пустой currentPlayerAttackZones (неатакующий приём) — это «атаки не было»,
+  // а не отсутствие параметра, поэтому проверяем именно undefined.
+  const attackForDefense = currentPlayerAttackZones ?? last?.playerAttackZones ?? [];
+  // В истории нового формата зона одна; у старых сохранений с парой берём последнюю
+  // атакованную зону — так прежний бой продолжает работать без экрана восстановления.
+  const lastAttackZone =
+    attackForDefense.length > 0 ? attackForDefense[attackForDefense.length - 1] : undefined;
+  const defenseZones: AttackZone[] = [chooseTacticalDefenseZone(lastAttackZone, rng)];
 
+  // Атака tactical по-прежнему выбирается по завершённой истории: открытые зоны — те,
+  // что игрок не защищал в последнем ходу истории (history[t−1] на момент вызова
+  // из resolveTurn). В task-27 эта часть не менялась.
   const playerDefended = last?.playerDefenseZones ?? [];
   const open = ([1, 2, 3, 4] as AttackZone[]).filter((z) => !playerDefended.includes(z));
   const pool = open.length > 0 ? open : ([1, 2, 3, 4] as AttackZone[]);
@@ -522,8 +565,13 @@ export function resolveTurn(battleInput: BattleState, action: PlayerAction, rng:
   const { player, enemy } = battle;
   const startTurn = battle.turn;
 
-  // Защита противника на текущий ход — та, что он выбрал в прошлом ходу.
-  // На первом ходу истории нет: по умолчанию защищена одна зона «грудь» [2].
+  // Защита противника на текущий ход t — та, что выбрана в конце хода t−1 и записана
+  // в history[t−1].enemyDefenseZones. Тактический ИИ в конце хода t−1 (см. вызов
+  // aiChooseAction с actualPlayerAttackZones) выбрал её по фактической атаке игрока
+  // в ходу t−1, поэтому на ходу t защита соответствует последней атаке t−1; лага
+  // в два хода больше нет. На первом ходу истории нет: по умолчанию защищена одна
+  // зона «грудь» [2]. Старые пары в history применяются как есть (совместимость),
+  // но новый ИИ всегда выбирает ровно одну зону.
   const lastHistory = battle.history[battle.history.length - 1];
   const enemyDefenseNow: AttackZone[] =
     lastHistory && lastHistory.enemyDefenseZones.length > 0 ? [...lastHistory.enemyDefenseZones] : [2];
@@ -582,6 +630,9 @@ export function resolveTurn(battleInput: BattleState, action: PlayerAction, rng:
     spendSpirit(player, abilityDef.spiritCost);
     playerUsedAbilityId = abilityDef.id;
     applyAbility(battle, player, enemy, abilityDef, action.attackZones, enemyDefenseNow, rng);
+    // Неатакующий приём не бьёт ни по одной зоне: в историю идёт пустой список,
+    // чтобы тактический ИИ не считал выбранную в UI зону «последней атакой».
+    if (NON_STRIKE_ABILITIES.has(abilityDef.id)) actualPlayerAttackZones = [];
   } else {
     // Обычная атака (в т.ч. фолбэк, если не хватило духа): одна выбранная зона.
     for (const zone of action.attackZones) {
@@ -603,7 +654,18 @@ export function resolveTurn(battleInput: BattleState, action: PlayerAction, rng:
   }
 
   // ---- Ход противника ----
-  const ai = aiChooseAction(enemy, battle.behavior, battle.history, player.armor, rng);
+  // Атака врага в ходу t выбирается по завершённой истории (до хода t). Защита на
+  // ход t+1 — по фактической атаке игрока в ходу t: передаём её отдельным параметром,
+  // чтобы не сдвигать выбор атаки и не менять смысл history. Результат попадёт в
+  // history[t].enemyDefenseZones (finishTurn) и будет применён в resolveTurn хода t+1.
+  const ai = aiChooseAction(
+    enemy,
+    battle.behavior,
+    battle.history,
+    player.armor,
+    rng,
+    actualPlayerAttackZones,
+  );
   const enemyUsedAbilityId = ai.abilityId;
   const enemyAbility = ai.abilityId ? ABILITY_BY_ID[ai.abilityId] : undefined;
 

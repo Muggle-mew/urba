@@ -215,24 +215,33 @@ function critFactor(chance: number): number {
 }
 
 /**
- * Вероятность того, что зона окажется в защите врага на этот ход.
- * Одна зона защиты: тактический ИИ защищает зону последней атаки игрока (правило),
- * остальные ИИ выбирают одну случайную зону 1–4. На первом ходу history пуст,
- * resolveTurn подставляет защиту [2].
+ * Вероятность того, что зона входит в защиту врага на текущем ходу t.
+ * После task-27 защита хода t+1 выбирается в конце хода t по фактической атаке игрока
+ * в ходу t и хранится в history[t].enemyDefenseZones. Поэтому для хода t последняя
+ * запись истории — ход t−1, и распределение защиты строится по атаке из неё:
+ *   tactical — зона последней атаки с вероятностью p, каждая из трёх остальных с (1−p)/3;
+ *   aggressive/defensive — одна случайная зона 1–4 (по 0.25);
+ *   ход 1 без истории — resolveTurn применяет защиту [2] без броска;
+ *   tactical при пустых playerAttackZones (неатакующий приём) бросает 1–4.
+ * Фактический history[last].enemyDefenseZones не используется: игрок знает только
+ * распределение защиты, а не результат уже сделанного броска.
  */
-function enemyDefenseProbability(battle: BattleState, zone: AttackZone): number {
+export function enemyDefenseProbability(battle: BattleState, zone: AttackZone): number {
   const last = battle.history[battle.history.length - 1];
-  if (battle.behavior === 'tactical') {
-    if (!last) return zone === 2 ? 1 : 0;
-    return last.playerAttackZones[last.playerAttackZones.length - 1] === zone ? 1 : 0;
-  }
   if (!last) return zone === 2 ? 1 : 0;
+  if (battle.behavior === 'tactical') {
+    const attacks = last.playerAttackZones;
+    if (attacks.length === 0) return 0.25;
+    const preferred = attacks[attacks.length - 1];
+    const p = BALANCE.combat.tacticalDefenseRepeatChance;
+    return zone === preferred ? p : (1 - p) / 3;
+  }
   // aggressive и defensive выбирают одну случайную зону защиты из 1–4.
   return 0.25;
 }
 
 /** Ожидаемый урон одного удара игрока по зоне (без учёта уклонения — оно одинаково для всех зон). */
-function expectedPlayerStrike(battle: BattleState, zone: AttackZone): number {
+export function expectedPlayerStrike(battle: BattleState, zone: AttackZone): number {
   const p = battle.player;
   const e = battle.enemy;
   const avgRoll = (p.minDamage + p.maxDamage) / 2;
@@ -257,7 +266,7 @@ function bestAttackZone(battle: BattleState): AttackZone {
   return best;
 }
 
-interface StrikePlan {
+export interface StrikePlan {
   hits: { zone: AttackZone; multiplier: number }[];
   p: number;
 }
@@ -277,7 +286,7 @@ function abilityInfo(enemy: BattleState['enemy'], kind: string) {
  * Учитывает поведение, прошлый ход (для тактического ИИ), дух, запасные способности.
  * Не учитывает тики токсинов (кровотечения) — они не зависят от выбранных зон защиты.
  */
-function enemyStrikePlans(battle: BattleState): StrikePlan[] {
+export function enemyStrikePlans(battle: BattleState): StrikePlan[] {
   const e = battle.enemy;
   const plans: StrikePlan[] = [];
   const last = battle.history[battle.history.length - 1];
@@ -298,10 +307,16 @@ function enemyStrikePlans(battle: BattleState): StrikePlan[] {
   };
 
   if (battle.behavior === 'aggressive') {
-    const primary = armorForAggressive(battle.player.armor);
+    // После task-27 цель вероятностна: слабая зона с p, иначе равновероятно одна из
+    // трёх остальных. Способность выбирается независимо (шанс 0.45), зона одна.
+    const weak = armorForAggressive(battle.player.armor);
+    const pWeak = BALANCE.combat.aggressiveWeakZoneChance;
     const pSalvo = salvo && salvo.affordable ? 0.45 : 0;
-    if (pSalvo > 0) push(primary, pSalvo, 'salvo');
-    push(primary, 1 - pSalvo, 'normal');
+    for (const zone of ZONES) {
+      const zoneP = zone === weak ? pWeak : (1 - pWeak) / 3;
+      if (pSalvo > 0) push(zone, zoneP * pSalvo, 'salvo');
+      push(zone, zoneP * (1 - pSalvo), 'normal');
+    }
     return plans;
   }
 
@@ -334,7 +349,7 @@ function enemyStrikePlans(battle: BattleState): StrikePlan[] {
   return plans;
 }
 
-function expectedIncoming(battle: BattleState, defenseZones: AttackZone[]): number {
+export function expectedIncoming(battle: BattleState, defenseZones: AttackZone[]): number {
   const e = battle.enemy;
   const p = battle.player;
   const avgRoll = (e.minDamage + e.maxDamage) / 2;
