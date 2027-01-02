@@ -48,7 +48,7 @@ export const WORLD21_ENEMIES: EnemyDef[] = [
     rewards: { exp: 40, gold: 10, itemId: 'p_small_stim' },
   },
   {
-    id: 'en_sec_turret', icon: 'assets/sprites/en_sec_turret.png', name: 'Охранная турель',
+    id: 'en_sec_turret', emoji: '🔫', name: 'Охранная турель',
     description: 'Автоматическая турель старого завода. Держит броню и бьёт залпами.',
     level: 3, baseLevel: 3, maxHp: 72, maxSpirit: 18,
     stats: { strength: 8, dexterity: 3, intuition: 3, intelligence: 3 },
