@@ -199,15 +199,10 @@ export function heroSnapshot(level: number, kit: KitId, locationId = 'loc_shelte
 }
 
 // ---------------------------------------------------------------------------
-// Тактика нейтрала: только обычная атака; выбор зон по ожидаемому урону.
+// Тактика нейтрала: только обычная атака; выбор одной зоны по ожидаемому урону.
 // ---------------------------------------------------------------------------
 
 const ZONES: AttackZone[] = [1, 2, 3, 4];
-const PAIRS: [AttackZone, AttackZone][] = [
-  [1, 2],
-  [2, 3],
-  [3, 4],
-];
 const BLOCK_FACTOR = 1 - BALANCE.combat.blockReduction * (1 - BALANCE.combat.blockBreakChance);
 const UNPROTECTED = 1 + BALANCE.combat.unprotectedBonus;
 
@@ -221,20 +216,19 @@ function critFactor(chance: number): number {
 
 /**
  * Вероятность того, что зона окажется в защите врага на этот ход.
- * Честная информация: для тактического ИИ защита этого хода = прошлые зоны атаки игрока (правило);
- * для остальных ИИ зоны защиты прошлого хода случайны и игроку не показаны — берём вероятность по правилу ИИ.
- * На первом ходу history пуст, resolveTurn подставляет защиту [2,3].
+ * Одна зона защиты: тактический ИИ защищает зону последней атаки игрока (правило),
+ * остальные ИИ выбирают одну случайную зону 1–4. На первом ходу history пуст,
+ * resolveTurn подставляет защиту [2].
  */
 function enemyDefenseProbability(battle: BattleState, zone: AttackZone): number {
   const last = battle.history[battle.history.length - 1];
   if (battle.behavior === 'tactical') {
-    if (!last) return zone === 2 || zone === 3 ? 1 : 0;
-    return last.playerAttackZones.includes(zone) ? 1 : 0;
+    if (!last) return zone === 2 ? 1 : 0;
+    return last.playerAttackZones[last.playerAttackZones.length - 1] === zone ? 1 : 0;
   }
-  if (!last) return zone === 2 || zone === 3 ? 1 : 0;
-  if (battle.behavior === 'aggressive') return 0.25;
-  // defensive: start ∈ {1,2,3}, защищаются [start, start+1]; зоны 1 и 4 — в 1/3 пар, 2 и 3 — в 2/3.
-  return zone === 2 || zone === 3 ? 2 / 3 : 1 / 3;
+  if (!last) return zone === 2 ? 1 : 0;
+  // aggressive и defensive выбирают одну случайную зону защиты из 1–4.
+  return 0.25;
 }
 
 /** Ожидаемый урон одного удара игрока по зоне (без учёта уклонения — оно одинаково для всех зон). */
@@ -250,37 +244,17 @@ function expectedPlayerStrike(battle: BattleState, zone: AttackZone): number {
   return pDefended * defended + (1 - pDefended) * open;
 }
 
-function bestAttackPair(battle: BattleState): [AttackZone, AttackZone] {
-  let best: [AttackZone, AttackZone] = PAIRS[0];
+function bestAttackZone(battle: BattleState): AttackZone {
+  let best: AttackZone = ZONES[0];
   let bestScore = -1;
-  for (const pair of PAIRS) {
-    const score = expectedPlayerStrike(battle, pair[0]) + expectedPlayerStrike(battle, pair[1]);
+  for (const zone of ZONES) {
+    const score = expectedPlayerStrike(battle, zone);
     if (score > bestScore + 1e-9) {
       bestScore = score;
-      best = pair;
+      best = zone;
     }
   }
   return best;
-}
-
-/** Возможные наборы зон для makeAttack(primary): 50% — одна зона, 50% — плюс соседняя (см. aiChooseAction). */
-function attackZoneOutcomes(primary: AttackZone): { zones: AttackZone[]; p: number }[] {
-  const adj: AttackZone[] = [];
-  if (primary > 1) adj.push((primary - 1) as AttackZone);
-  if (primary < 4) adj.push((primary + 1) as AttackZone);
-  const sorted = (zones: AttackZone[]) => [...zones].sort((a, b) => a - b) as AttackZone[];
-  if (adj.length === 1) {
-    return [
-      { zones: [primary], p: 0.5 },
-      { zones: sorted([primary, adj[0]]), p: 0.5 },
-    ];
-  }
-  // Две соседние зоны: внешний бросок 0.5, затем фильтр каждой соседней с шансом 0.5; берётся adj[0].
-  return [
-    { zones: [primary], p: 0.625 },
-    { zones: sorted([primary, adj[0]]), p: 0.25 },
-    { zones: sorted([primary, adj[1]]), p: 0.125 },
-  ];
 }
 
 interface StrikePlan {
@@ -310,26 +284,24 @@ function enemyStrikePlans(battle: BattleState): StrikePlan[] {
   const salvo = abilityInfo(e, 'damage');
   const guard = abilityInfo(e, 'guard');
   const bleed = abilityInfo(e, 'bleed');
-  const push = (base: { zones: AttackZone[]; p: number }, kind: 'normal' | 'salvo' | 'bleed' | 'guard') => {
+  const push = (zone: AttackZone, p: number, kind: 'normal' | 'salvo' | 'bleed' | 'guard') => {
     if (kind === 'guard') {
-      plans.push({ hits: [], p: base.p });
+      plans.push({ hits: [], p });
     } else if (kind === 'salvo') {
-      // applyAbility берёт только первую зону из attackZones и бьёт с множителем 2.
-      plans.push({ hits: [{ zone: base.zones[0], multiplier: 2 }], p: base.p });
+      // Атакующая способность бьёт в одну выбранную зону с множителем 2.
+      plans.push({ hits: [{ zone, multiplier: 2 }], p });
     } else if (kind === 'bleed') {
-      plans.push({ hits: [{ zone: base.zones[0], multiplier: 1 }], p: base.p });
+      plans.push({ hits: [{ zone, multiplier: 1 }], p });
     } else {
-      plans.push({ hits: base.zones.map((zone) => ({ zone, multiplier: 1 })), p: base.p });
+      plans.push({ hits: [{ zone, multiplier: 1 }], p });
     }
   };
 
   if (battle.behavior === 'aggressive') {
     const primary = armorForAggressive(battle.player.armor);
     const pSalvo = salvo && salvo.affordable ? 0.45 : 0;
-    for (const outcome of attackZoneOutcomes(primary)) {
-      if (pSalvo > 0) push({ zones: outcome.zones, p: outcome.p * pSalvo }, 'salvo');
-      push({ zones: outcome.zones, p: outcome.p * (1 - pSalvo) }, 'normal');
-    }
+    if (pSalvo > 0) push(primary, pSalvo, 'salvo');
+    push(primary, 1 - pSalvo, 'normal');
     return plans;
   }
 
@@ -337,14 +309,11 @@ function enemyStrikePlans(battle: BattleState): StrikePlan[] {
     const pGuard = guard && guard.affordable ? 0.6 : 0;
     const pSalvo = salvo && salvo.affordable ? (1 - pGuard) * 0.25 : 0;
     const pNormal = 1 - pGuard - pSalvo;
+    if (pGuard > 0) push(2 as AttackZone, pGuard, 'guard');
     for (let z = 1; z <= 4; z++) {
       const primary = z as AttackZone;
-      for (const outcome of attackZoneOutcomes(primary)) {
-        const baseP = outcome.p * 0.25;
-        if (pGuard > 0) push({ zones: outcome.zones, p: baseP * pGuard }, 'guard');
-        if (pSalvo > 0) push({ zones: outcome.zones, p: baseP * pSalvo }, 'salvo');
-        if (pNormal > 0) push({ zones: outcome.zones, p: baseP * pNormal }, 'normal');
-      }
+      if (pSalvo > 0) push(primary, 0.25 * pSalvo, 'salvo');
+      if (pNormal > 0) push(primary, 0.25 * pNormal, 'normal');
     }
     return plans;
   }
@@ -357,12 +326,10 @@ function enemyStrikePlans(battle: BattleState): StrikePlan[] {
   const pSalvo = salvo && salvo.affordable ? 0.35 * (1 - pBleed) : 0;
   const pNormal = 1 - pBleed - pSalvo;
   for (const primary of pool) {
-    for (const outcome of attackZoneOutcomes(primary)) {
-      const baseP = outcome.p / pool.length;
-      if (pBleed > 0) push({ zones: outcome.zones, p: baseP * pBleed }, 'bleed');
-      if (pSalvo > 0) push({ zones: outcome.zones, p: baseP * pSalvo }, 'salvo');
-      if (pNormal > 0) push({ zones: outcome.zones, p: baseP * pNormal }, 'normal');
-    }
+    const baseP = 1 / pool.length;
+    if (pBleed > 0) push(primary, baseP * pBleed, 'bleed');
+    if (pSalvo > 0) push(primary, baseP * pSalvo, 'salvo');
+    if (pNormal > 0) push(primary, baseP * pNormal, 'normal');
   }
   return plans;
 }
@@ -387,37 +354,37 @@ function expectedIncoming(battle: BattleState, defenseZones: AttackZone[]): numb
   return total;
 }
 
-function bestDefensePair(battle: BattleState): [AttackZone, AttackZone] {
-  let best: [AttackZone, AttackZone] = [2, 3];
+function bestDefenseZone(battle: BattleState): AttackZone {
+  let best: AttackZone = 2;
   let bestScore = Number.POSITIVE_INFINITY;
-  for (const pair of PAIRS) {
-    const score = expectedIncoming(battle, pair);
+  for (const zone of ZONES) {
+    const score = expectedIncoming(battle, [zone]);
     if (score < bestScore - 1e-9) {
       bestScore = score;
-      best = pair;
+      best = zone;
     }
   }
   return best;
 }
 
 /**
- * Тактика игрока: каждый ход — обычная атака по двум смежным зонам с максимальным ожидаемым уроном
- * (с учётом известной защиты врага на этот ход) и защита двух смежных зон с минимальным ожидаемым
+ * Тактика игрока: каждый ход — обычная атака по одной зоне с максимальным ожидаемым уроном
+ * (с учётом известной защиты врага на этот ход) и защита одной зоны с минимальным ожидаемым
  * входящим уроном (с учётом поведения врага и истории прошлого хода). Без способностей, связок и расходников.
  */
 export function choosePlayerAction(battle: BattleState): PlayerAction {
   const fixedAttack = currentTactic === 'fixed' || currentTactic === 'fixedAttack';
   const fixedDefense = currentTactic === 'fixed' || currentTactic === 'fixedDefense';
   return {
-    attackZones: fixedAttack ? [2, 3] : bestAttackPair(battle),
-    defenseZones: fixedDefense ? [2, 3] : bestDefensePair(battle),
+    attackZones: [fixedAttack ? 2 : bestAttackZone(battle)],
+    defenseZones: [fixedDefense ? 2 : bestDefenseZone(battle)],
   };
 }
 
 /**
  * Смена тактики для чувствительности:
- * smart — обе стороны по ожидаемому урону; fixed — всегда [2,3]/[2,3];
- * fixedAttack — атака всегда [2,3], защита умная; fixedDefense — защита всегда [2,3], атака умная.
+ * smart — обе стороны по ожидаемому урону; fixed — всегда атака [2] и защита [2];
+ * fixedAttack — атака всегда [2], защита умная; fixedDefense — защита всегда [2], атака умная.
  */
 export type PlayerTactic = 'smart' | 'fixed' | 'fixedAttack' | 'fixedDefense';
 let currentTactic: PlayerTactic = 'smart';

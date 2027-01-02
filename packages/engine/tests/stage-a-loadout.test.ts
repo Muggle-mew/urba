@@ -50,9 +50,9 @@ describe('#12 · набор героя v3', () => {
 describe('#12 · прямой вызов хода', () => {
   it('недоступный навык не тратит заряд и не срабатывает — ход как обычная атака', () => {
     const battle = createBattle(v3(11), 'en_raider', 1);
-    const basic = resolveTurn(battle, { attackZones: [2], defenseZones: [2, 3] }, createRng(7));
+    const basic = resolveTurn(battle, { attackZones: [2], defenseZones: [2] }, createRng(7));
     for (const abilityId of PLAYER_ABILITY_IDS) {
-      const withAbility: PlayerAction = { attackZones: [2], defenseZones: [2, 3], abilityId };
+      const withAbility: PlayerAction = { attackZones: [2], defenseZones: [2], abilityId };
       const next = resolveTurn(battle, withAbility, createRng(7));
       expect(next).toEqual(basic);
       // Заряд не списан на недоступный навык: остаётся только обычная регенерация хода.
@@ -62,11 +62,11 @@ describe('#12 · прямой вызов хода', () => {
 
   it('недоступная связка не срабатывает — ход как обычная атака', () => {
     const battle = createBattle(v3(11), 'en_raider', 1);
-    const basic = resolveTurn(battle, { attackZones: [2], defenseZones: [2, 3] }, createRng(11));
+    const basic = resolveTurn(battle, { attackZones: [2], defenseZones: [2] }, createRng(11));
     for (const combo of COMBOS) {
       const next = resolveTurn(
         battle,
-        { attackZones: [2], defenseZones: [2, 3], comboId: combo.id },
+        { attackZones: [2], defenseZones: [2], comboId: combo.id },
         createRng(11),
       );
       expect(next).toEqual(basic);
@@ -77,7 +77,7 @@ describe('#12 · прямой вызов хода', () => {
     const battle = createBattle(v3(11), 'en_raider', 1);
     const hpBefore = battle.player.hp;
     expect(() =>
-      resolveTurn(battle, { attackZones: [], defenseZones: [2, 3], abilityId: 'ab_medkit' }, createRng(1)),
+      resolveTurn(battle, { attackZones: [], defenseZones: [2], abilityId: 'ab_medkit' }, createRng(1)),
     ).toThrow(/Навык недоступен/);
     expect(battle.player.hp).toBe(hpBefore);
     expect(battle.turn).toBe(1);
@@ -85,7 +85,7 @@ describe('#12 · прямой вызов хода', () => {
 
   it('обычная атака без навыка работает и тратит только ход', () => {
     const battle = createBattle(v3(11), 'en_raider', 1);
-    const next = resolveTurn(battle, { attackZones: [2], defenseZones: [2, 3] }, createRng(7));
+    const next = resolveTurn(battle, { attackZones: [2], defenseZones: [2] }, createRng(7));
     expect(next.turn).toBe(2);
     expect(next.player.spirit).toBe(Math.min(battle.player.maxSpirit, battle.player.spirit + 2));
   });

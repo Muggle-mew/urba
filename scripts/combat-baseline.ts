@@ -19,12 +19,13 @@ const hooks = registerHooks({
 const { createInitialState, createBattle, createRng, resolveTurn } = await import('../packages/engine/src/index.ts');
 hooks.deregister();
 
+// Одна зона атаки и одна зона защиты (решение автора 02.01.2027).
 const scenarios: { attack: AttackZone[]; defense: AttackZone[]; opening?: string }[] = [
-  { attack: [2], defense: [2, 3] },
-  { attack: [2], defense: [1, 2] },
-  { attack: [1, 2], defense: [1, 2] },
-  { attack: [1, 2], defense: [2, 3] },
-  { attack: [2], defense: [2, 3], opening: 'combo_rip' },
+  { attack: [2], defense: [2] },
+  { attack: [2], defense: [1] },
+  { attack: [1], defense: [1] },
+  { attack: [1], defense: [2] },
+  { attack: [3], defense: [1], opening: 'combo_rip' },
 ];
 const trials = 1000;
 const game = createInitialState('rusted', 'Тест', 0);
@@ -39,7 +40,7 @@ for (const { attack, defense, opening } of scenarios) {
     let battle = createBattle(game, 'en_raider', seed);
     while (battle.status === 'ongoing') {
       const action: PlayerAction = opening && battle.turn === 1
-        ? { attackZones: [], defenseZones: defense, comboId: opening }
+        ? { attackZones: attack, defenseZones: defense, comboId: opening }
         : { attackZones: attack, defenseZones: defense };
       battle = resolveTurn(battle, action, rng);
     }

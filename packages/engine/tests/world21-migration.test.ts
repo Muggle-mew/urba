@@ -1029,6 +1029,23 @@ describe('#21 · миграция: активный старый бой', () => 
     expect(validateWorldSave(state)).toBe(true);
   });
 
+  it('выбор зон старого боя сводится к одной зоне; история прошлых пар сохраняется', () => {
+    const base = seasonedFieldBattle(makeV3('loc_kuznya', 20, 0));
+    base.battle = {
+      ...base.battle!,
+      selectedZones: { attackZones: [1, 2], defenseZones: [2, 3] },
+    };
+    const before = JSON.stringify(base);
+    const { state } = migrated(base);
+    // Из старой пары остаётся первая зона; исходник не мутируется.
+    expect(state.battle?.selectedZones).toEqual({ attackZones: [1], defenseZones: [2] });
+    expect(base.battle?.selectedZones).toEqual({ attackZones: [1, 2], defenseZones: [2, 3] });
+    // История старого хода с парами остаётся как есть.
+    expect(state.battle?.history).toEqual(base.battle!.history);
+    expect(JSON.stringify(base)).toBe(before);
+    expect(validateWorldSave(state)).toBe(true);
+  });
+
   it('helper при активном бое → отказ без изменений; после снятия боя → перенос, повторный вызов → отказ', () => {
     const { state: deferred } = migrated(seasonedFieldBattle(makeV3('loc_kuznya', 20, 0)));
     const before = JSON.stringify(deferred);

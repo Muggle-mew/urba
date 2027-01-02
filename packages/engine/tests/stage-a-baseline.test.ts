@@ -93,7 +93,7 @@ describe('#12 · совместимость с сохранениями до н�
       turn: 2, status: 'ongoing', player: { hp: 58, spirit: 31 },
       enemy: { effects: [{ id: 'bleed', turnsLeft: 2, value: 4 }] },
     });
-    const next = resolveTurn(battle, { attackZones: [2], defenseZones: [2, 3] }, createRng(10));
+    const next = resolveTurn(battle, { attackZones: [2], defenseZones: [2] }, createRng(10));
     expect(next.turn).toBe(3);
     expect(next.enemy.effects).toMatchObject([{ id: 'bleed', turnsLeft: 1 }]);
     expect(next.history).toHaveLength(2);

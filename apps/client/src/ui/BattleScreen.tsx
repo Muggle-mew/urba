@@ -34,14 +34,15 @@ type MobileTab = 'zones' | 'abilities' | 'journal';
 
 export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem, onZoneChange, onDismissTutorial }: Props) {
   // #21: восстанавливаем выбор текущего боя после F5; старые/повреждённые значения
-  // заменяем безопасными по умолчанию (грудь; грудь + живот).
+  // заменяем безопасными по умолчанию (одна зона — грудь). Старые пары из сохранения
+  // до загрузки уже сведены к одной зоне (normalizeWorldSave), здесь — страховка.
   const [attackZones, setAttackZones] = useState<AttackZone[]>(() => {
     const saved = battle.selectedZones?.attackZones;
     return saved && isValidZoneSelection(saved, BALANCE.combat.attackZonesMax) ? [...saved] : [2];
   });
   const [defenseZones, setDefenseZones] = useState<AttackZone[]>(() => {
     const saved = battle.selectedZones?.defenseZones;
-    return saved && isValidZoneSelection(saved, BALANCE.combat.defenseZonesMax) ? [...saved] : [2, 3];
+    return saved && isValidZoneSelection(saved, BALANCE.combat.defenseZonesMax) ? [...saved] : [2];
   });
   const [abilityId, setAbilityId] = useState<string>('');
   const [comboId, setComboId] = useState<string>('');
@@ -123,7 +124,8 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
   const canAct = (): boolean => {
     if (ended) return false;
     if (!isValidZoneSelection(defenseZones, BALANCE.combat.defenseZonesMax)) return false;
-    if (combo) return player.spirit >= combo.spiritCost;
+    // Связка, как и обычная атака, требует выбранной одной зоны: в неё бьют все шаги.
+    if (combo) return player.spirit >= combo.spiritCost && isValidZoneSelection(attackZones, BALANCE.combat.attackZonesMax);
     if (ability) {
       if (player.spirit < ability.spiritCost) return false;
       if (NON_STRIKE.has(ability.id)) return true;
@@ -134,12 +136,13 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
 
   const submit = () => {
     if (!canAct()) {
-      setErrorMsg('Проверьте выбор: зоны атаки и защиты — 1–2 смежные, способность должна быть по силам.');
+      setErrorMsg('Проверьте выбор: выберите по одной зоне атаки и защиты, способность должна быть по силам.');
       return;
     }
     setErrorMsg(null);
     const action: PlayerAction = {
-      attackZones: combo ? [] : [...attackZones],
+      // Выбранная зона уходит и для связки: все её шаги бьют в эту зону.
+      attackZones: [...attackZones],
       defenseZones: [...defenseZones],
       abilityId: abilityId || undefined,
       comboId: comboId || undefined,
@@ -364,7 +367,8 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
                   <p className="battle-tutorial-log">Из журнала: «{brokenExample.text}»</p>
                 )}
                 <p>
-                  Ваши зоны атаки бьют по противнику в этот ход, а выбранные зоны защиты работают по его ответному удару.
+                  Выбранная зона атаки бьёт по противнику в этот ход (в неё же бьют приёмы и все шаги связки), а
+                  выбранная зона защиты работает по его ответному удару.
                 </p>
           <button
             type="button"
@@ -379,7 +383,7 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
               </details>
             )}
             <div className="zone-picker">
-              <div className="section-title">Зоны атаки <span className="muted">(до {BALANCE.combat.attackZonesMax}, смежные)</span></div>
+              <div className="section-title">Зоны атаки <span className="muted">(одна зона)</span></div>
               <div className="zone-row">
                 {ALL_ZONES.map((z) => (
                   <button
@@ -393,9 +397,12 @@ export function BattleScreen({ battle, game, summary, onTurn, onClose, onUseItem
                   </button>
                 ))}
               </div>
-              <div className="hint-text small">Атака по зонам в защите противника ослабляется блоком.</div>
+              <div className="hint-text small">
+                Обычная атака, атакующие приёмы и все шаги связки бьют в выбранную зону; удар по защищённой
+                противником зоне ослабляется блоком.
+              </div>
 
-              <div className="section-title mt">Зоны защиты <span className="muted">(до {BALANCE.combat.defenseZonesMax}, смежные)</span></div>
+              <div className="section-title mt">Зоны защиты <span className="muted">(одна зона)</span></div>
               <div className="zone-row">
                 {ALL_ZONES.map((z) => (
                   <button

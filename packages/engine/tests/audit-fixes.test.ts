@@ -3,7 +3,7 @@
 // URBA-14 (статусы fetch-заданий), URBA-13 (ранжирование целей задания)
 // и мобильная сводка последнего хода summarizeLastTurn.
 import { describe, expect, it } from 'vitest';
-import { BALANCE, COMBO_BY_ID, COMBOS, ZONE_NAMES, getItemDef } from '@urba/shared';
+import { BALANCE, COMBO_BY_ID, COMBOS, getItemDef } from '@urba/shared';
 import type { BattleState, ComboDef, GameState, Rng } from '@urba/shared';
 import {
   acceptQuest,
@@ -74,7 +74,7 @@ function tacticalBleedRng(): Rng {
 /**
  * Предсказуемый бой с Рейдером: игрок «Пеплэй» бьёт на 10, у всех броня 2,
  * враг бьёт на 5, шансы уклонения/парирования/крита обнулены.
- * Защита врага на первом ходу — [2, 3] (значение по умолчанию в resolveTurn).
+ * Защита врага на первом ходу — [2] (значение по умолчанию в resolveTurn).
  */
 function deterministicBattle(enemyId = 'en_raider'): BattleState {
   const battle = createBattle(makeState(), enemyId, 1);
@@ -103,35 +103,45 @@ function deterministicBattle(enemyId = 'en_raider'): BattleState {
 // ---------- URBA-03/16: описания связок ----------
 
 describe('URBA-03/16: описания связок соответствуют механике', () => {
-  it('combo_burst: убывающий множитель, зоны грудь → голова → ноги (1.0 / 0.6 / 0.4)', () => {
+  it('combo_burst: одна выбранная зона, убывающий множитель (1.0 / 0.6 / 0.4), цена сохранена', () => {
     const burst = COMBO_BY_ID['combo_burst']!;
     expect(burst.description).toBe(
-      'Три выстрела с убывающим множителем урона: грудь → голова → ноги (1.0 / 0.6 / 0.4).',
+      'Три выстрела в одну выбранную зону с убывающим множителем урона (1.0 / 0.6 / 0.4).',
     );
+    // Старые пошаговые зоны из описания убраны: все шаги бьют в выбранную игроком зону.
+    expect(burst.description).not.toContain('грудь → голова → ноги');
     expect(burst.description).not.toContain('нарастающим');
-    // Порядок шагов и множители в данных — 2 → 1 → 4 и 1.0 / 0.6 / 0.4.
-    expect(burst.steps.map((s) => s.attackZone)).toEqual([2, 1, 4]);
-    expect(burst.steps.map((s) => ZONE_NAMES[s.attackZone].toLowerCase())).toEqual(['грудь', 'голова', 'ноги']);
+    // Множители, число шагов и цена в данных — прежние: 1.0 / 0.6 / 0.4, 4 ед. заряда.
     expect(burst.steps.map((s) => s.multiplier)).toEqual([1, 0.6, 0.4]);
+    expect(burst.steps).toHaveLength(3);
+    expect(burst.spiritCost).toBe(4);
     // Множители действительно убывают от шага к шагу.
     for (let i = 1; i < burst.steps.length; i++) {
       expect(burst.steps[i].multiplier).toBeLessThan(burst.steps[i - 1].multiplier);
     }
   });
 
-  it('combo_rip и combo_suppress: добавлено условие «Второй выстрел — только если первый попал.»', () => {
+  it('combo_rip и combo_suppress: одна выбранная зона и условие «Второй выстрел — только если первый попал.»', () => {
     const rip = COMBO_BY_ID['combo_rip']!;
     const suppress = COMBO_BY_ID['combo_suppress']!;
     for (const combo of [rip, suppress]) {
       expect(combo.description).toContain('Второй выстрел — только если первый попал.');
+      expect(combo.description).toContain('одну выбранную зону');
+      expect(combo.description).not.toMatch(/живот|груди|голову/i);
       expect(combo.steps[1].needDamage).toBe(true);
     }
-    // Прежний смысл про кровотечение/подавление сохранён.
+    // Прежний смысл про кровотечение/подавление, множители и цены сохранены.
     expect(rip.description).toContain('кровотечение');
     expect(rip.description).toContain('4 урона за ход, 3 хода');
+    expect(rip.steps[0]).toMatchObject({ effectId: 'bleed', effectTurns: 3, effectValue: 4, multiplier: 0.8 });
+    expect(rip.steps[1].multiplier).toBe(0.6);
+    expect(rip.spiritCost).toBe(5);
     expect(suppress.description).toContain('подавляет');
     expect(suppress.description).toContain('20%');
     expect(suppress.description).toContain('2 хода');
+    expect(suppress.steps[0]).toMatchObject({ effectId: 'weaken', effectTurns: 2, effectValue: 0.2, multiplier: 0.9 });
+    expect(suppress.steps[1].multiplier).toBe(0.7);
+    expect(suppress.spiritCost).toBe(5);
     expect(COMBOS).toHaveLength(3);
   });
 });
@@ -144,7 +154,7 @@ describe('URBA-16: лог отмены шага связки', () => {
     base.enemy.dodgeChance = 1; // первый выстрел уклонён
     const battle = resolveTurn(
       base,
-      { attackZones: [], defenseZones: [1], comboId: 'combo_rip' },
+      { attackZones: [3], defenseZones: [1], comboId: 'combo_rip' },
       dodgeAllRng(),
     );
     const texts = battle.log.map((l) => l.text);
@@ -154,7 +164,7 @@ describe('URBA-16: лог отмены шага связки', () => {
     // Второй выстрел не наносил урон и не наложил кровотечение.
     expect(battle.enemy.hp).toBe(base.enemy.hp);
     expect(battle.enemy.effects.some((e) => e.id === 'bleed')).toBe(false);
-    // В историю попала только фактически атакованная зона первого шага.
+    // В историю попала выбранная одна зона: все шаги связки бьют в неё.
     expect(battle.history[battle.history.length - 1].playerAttackZones).toEqual([3]);
   });
 
@@ -177,7 +187,7 @@ describe('URBA-16: лог отмены шага связки', () => {
       base.enemy.dodgeChance = 1;
       const battle = resolveTurn(
         base,
-        { attackZones: [], defenseZones: [1], comboId: custom.id },
+        { attackZones: [1], defenseZones: [1], comboId: custom.id },
         dodgeAllRng(),
       );
       const texts = battle.log.map((l) => l.text);
@@ -243,7 +253,7 @@ describe('URBA-11: грамматика логов боя', () => {
   it('эффект шага связки combo_rip: «X получает «Кровотечение» (4 урона за ход, 3 х.).»', () => {
     const battle = resolveTurn(
       deterministicBattle(),
-      { attackZones: [], defenseZones: [1], comboId: 'combo_rip' },
+      { attackZones: [3], defenseZones: [1], comboId: 'combo_rip' },
       noLuckRng(),
     );
     const texts = battle.log.map((l) => l.text);
@@ -257,7 +267,7 @@ describe('URBA-11: грамматика логов боя', () => {
   it('эффект шага связки combo_suppress: «X получает «Подавление» (2 х.).»', () => {
     const battle = resolveTurn(
       deterministicBattle(),
-      { attackZones: [], defenseZones: [1], comboId: 'combo_suppress' },
+      { attackZones: [1], defenseZones: [1], comboId: 'combo_suppress' },
       noLuckRng(),
     );
     const texts = battle.log.map((l) => l.text);
@@ -494,7 +504,7 @@ describe('summarizeLastTurn: краткая сводка последнего х
     const base = deterministicBattle('en_psionic');
     const battle = resolveTurn(
       base,
-      { attackZones: [], defenseZones: [3, 4], abilityId: 'ab_medkit' },
+      { attackZones: [], defenseZones: [4], abilityId: 'ab_medkit' },
       tacticalBleedRng(),
     );
     expect(battle.player.effects.some((e) => e.id === 'bleed')).toBe(true);
@@ -519,7 +529,7 @@ describe('summarizeLastTurn: краткая сводка последнего х
     base.enemy.dodgeChance = 1;
     const battle = resolveTurn(
       base,
-      { attackZones: [], defenseZones: [1], comboId: 'combo_rip' },
+      { attackZones: [3], defenseZones: [1], comboId: 'combo_rip' },
       dodgeAllRng(),
     );
     const report = summarizeLastTurn(battle)!;

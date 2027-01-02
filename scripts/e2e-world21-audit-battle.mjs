@@ -80,7 +80,7 @@ try {
     await page.waitForSelector('.battle-panel', { timeout: 5000 });
   };
 
-  // ---------- Z1. Зоны атаки и скрытая подсказка переживают F5 в текущем бою ----------
+  // ---------- Z1. Зона атаки и скрытая подсказка переживают F5 в текущем бою ----------
   {
     const { ctx, page } = await seeded(() => {});
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
@@ -90,12 +90,15 @@ try {
     await page.getByRole('button', { name: 'Понятно, скрыть подсказку' }).click();
     await page.waitForTimeout(300);
     const tutorialGone = (await page.locator('.battle-tutorial').count()) === 0;
-    // По умолчанию атака — грудь; добавляем голову (смежная зона).
+    // По умолчанию атака — грудь; при лимите 1 клик по голове заменяет зону, а не добавляет вторую.
     await page.locator('.zone-btn.attack', { hasText: 'Голова' }).click();
     await page.waitForTimeout(250);
     const selectedBefore = await page.locator('.zone-btn.attack.selected').allInnerTexts();
+    const defenseBefore = await page.locator('.zone-btn.defense.selected').allInnerTexts();
     const saveBeforeTurn = await readSave(page);
-    const zoneSavedBeforeTurn = JSON.stringify(saveBeforeTurn?.battle?.selectedZones?.attackZones) === JSON.stringify([1, 2]);
+    const zoneSavedBeforeTurn =
+      JSON.stringify(saveBeforeTurn?.battle?.selectedZones?.attackZones) === JSON.stringify([1]) &&
+      JSON.stringify(saveBeforeTurn?.battle?.selectedZones?.defenseZones) === JSON.stringify([2]);
     await page.screenshot({ path: join(SHOTS, 'z1-zones-before-turn.png') });
     await page.locator('.battle-panel button.btn-primary.btn-big').click();
     await page.waitForTimeout(500);
@@ -107,34 +110,42 @@ try {
       const saveAfterTurn = await readSave(page);
       const turnAfter = saveAfterTurn?.battle?.turn;
       const savedZones = saveAfterTurn?.battle?.selectedZones?.attackZones;
+      const savedDefenseZones = saveAfterTurn?.battle?.selectedZones?.defenseZones;
       await page.screenshot({ path: join(SHOTS, 'z1-zones-after-turn.png') });
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.waitForSelector('.battle-panel', { timeout: 10000 });
       await page.waitForTimeout(400);
       zonesAfter = await page.locator('.zone-btn.attack.selected').allInnerTexts();
+      const defenseAfter = await page.locator('.zone-btn.defense.selected').allInnerTexts();
       tutorialAfter = await page.locator('.battle-tutorial').count();
       const afterSave = await readSave(page);
       reloadOk =
-        JSON.stringify(savedZones) === JSON.stringify([1, 2]) &&
+        JSON.stringify(savedZones) === JSON.stringify([1]) &&
+        JSON.stringify(savedDefenseZones) === JSON.stringify([2]) &&
+        zonesAfter.length === 1 &&
         zonesAfter.includes('Голова') &&
-        zonesAfter.includes('Грудь') &&
+        defenseAfter.length === 1 &&
+        defenseAfter.includes('Грудь') &&
         !zonesAfter.includes('Живот') &&
         !zonesAfter.includes('Ноги') &&
+        JSON.stringify(afterSave?.battle?.selectedZones?.attackZones) === JSON.stringify([1]) &&
+        JSON.stringify(afterSave?.battle?.selectedZones?.defenseZones) === JSON.stringify([2]) &&
         tutorialAfter === 0 &&
         afterSave?.battle?.turn === turnAfter &&
         afterSave?.settings?.battleTutorialDone === true;
       check(
         'Z1',
-        'после первого хода и F5: выбраны голова+грудь, подсказка скрыта, ход/журнал сохранены',
+        'после первого хода и F5: выбраны одна зона атаки «Голова» и одна защита «Грудь», подсказка скрыта, ход/журнал сохранены',
         tutorialInitially &&
           tutorialGone &&
-          JSON.stringify(selectedBefore) === JSON.stringify(['Голова', 'Грудь']) &&
+          JSON.stringify(selectedBefore) === JSON.stringify(['Голова']) &&
+          JSON.stringify(defenseBefore) === JSON.stringify(['Грудь']) &&
           zoneSavedBeforeTurn &&
           reloadOk,
-        `до хода: ${selectedBefore.join('+')}; после F5: ${zonesAfter.join('+')}; подсказка: ${tutorialAfter}; ход: ${saveAfterTurn?.battle?.turn}`,
+        `до хода: атака ${selectedBefore.join('+')}, защита ${defenseBefore.join('+')}; после F5: атака ${zonesAfter.join('+')}; подсказка: ${tutorialAfter}; ход: ${saveAfterTurn?.battle?.turn}`,
       );
     } else {
-      check('Z1', 'после первого хода и F5: выбраны голова+грудь, подсказка скрыта, ход/журнал сохранены', false, 'бой завершился за один ход — не удалось проверить F5 в середине боя');
+      check('Z1', 'после первого хода и F5: выбраны одна зона атаки «Голова» и одна защита «Грудь», подсказка скрыта, ход/журнал сохранены', false, 'бой завершился за один ход — не удалось проверить F5 в середине боя');
     }
     await ctx.close();
   }

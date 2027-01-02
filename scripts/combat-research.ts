@@ -29,13 +29,14 @@ export function prepare(faction: Faction, enemy: EnemyDef, mode: Mode) {
 }
 
 export function actionFor(tactic: Tactic, turn: number): PlayerAction {
+  // Одна зона атаки и одна зона защиты (решение автора 02.01.2027).
+  // T4 в первом ходу бьёт связкой combo_rip в выбранную зону «живот».
   if (tactic === 'T4' && turn === 1) {
-    return { attackZones: [], defenseZones: [1, 2], comboId: 'combo_rip' };
+    return { attackZones: [3], defenseZones: [1], comboId: 'combo_rip' };
   }
-  return {
-    attackZones: tactic === 'T1' ? [2] : [1, 2],
-    defenseZones: tactic === 'T1' || tactic === 'T2' ? [2, 3] : [1, 2],
-  };
+  if (tactic === 'T1') return { attackZones: [2], defenseZones: [2] };
+  if (tactic === 'T2') return { attackZones: [1], defenseZones: [2] };
+  return { attackZones: [1], defenseZones: [1] };
 }
 
 export function category(wins: number, trials: number) {

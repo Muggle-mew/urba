@@ -32,42 +32,31 @@ import { getPlayerLoadout } from './loadout';
 
 const C = BALANCE.combat;
 
-export function adjacentZones(zone: AttackZone): AttackZone[] {
-  const res: AttackZone[] = [];
-  if (zone > 1) res.push((zone - 1) as AttackZone);
-  if (zone < 4) res.push((zone + 1) as AttackZone);
-  return res;
-}
-
+/**
+ * Проверка выбора зон: непустой список без повторов из зон 1–4 в пределах лимита.
+ * При действующем лимите 1 допустима ровно одна зона, поэтому пары (в т.ч. смежные)
+ * больше не проходят; смежность отдельно не проверяется.
+ */
 export function isValidZoneSelection(zones: AttackZone[], max: number): boolean {
   if (!Array.isArray(zones) || zones.length < 1 || zones.length > max) return false;
   if (new Set(zones).size !== zones.length) return false;
-  if (!zones.every((z) => z === 1 || z === 2 || z === 3 || z === 4)) return false;
-  if (C.requireAdjacentZones && zones.length === 2 && Math.abs(zones[0] - zones[1]) !== 1) {
-    return false;
-  }
-  return true;
+  return zones.every((z) => z === 1 || z === 2 || z === 3 || z === 4);
 }
 
-/** Переключение зоны в выборе (с учётом лимита и смежности). Возвращает новый список. */
+/**
+ * Переключение зоны в выборе. При лимите 1 выбор работает как переключатель:
+ * нажатие на другую зону заменяет текущую, поэтому одна зона выбрана всегда.
+ * При большем лимите зона добавляется до предела. Возвращает новый список.
+ */
 export function toggleZone(
   current: AttackZone[],
   zone: AttackZone,
   max: number,
 ): AttackZone[] {
+  if (max <= 1) return [zone];
   if (current.includes(zone)) return current.filter((z) => z !== zone);
-  if (current.length === 0) return [zone];
-  let next: AttackZone[];
-  if (current.length < max) {
-    next = [...current, zone];
-  } else {
-    next = [...current.slice(1), zone];
-  }
-  next = [...new Set(next)].sort((a, b) => a - b) as AttackZone[];
-  if (next.length === 2 && Math.abs(next[0] - next[1]) !== 1) {
-    return [zone];
-  }
-  return next;
+  const next = current.length < max ? [...current, zone] : [...current.slice(1), zone];
+  return [...new Set(next)].sort((a, b) => a - b) as AttackZone[];
 }
 
 export function armorForAggressive(armor: Record<AttackZone, number>): AttackZone {
@@ -380,19 +369,11 @@ export function aiChooseAction(
 ): AiAction {
   const last = history.length > 0 ? history[history.length - 1] : undefined;
 
-  const makeAttack = (primary: AttackZone): AttackZone[] => {
-    if (rng.chance(0.5)) {
-      const adj = adjacentZones(primary).filter(() => rng.chance(0.5));
-      if (adj.length > 0) {
-        return [primary, adj[0]].sort((a, b) => a - b) as AttackZone[];
-      }
-    }
-    return [primary];
-  };
-
+  // Одна зона у всех противников и боссов: атака и защита — всегда ровно по одной зоне,
+  // пары и смежность не выбираются. Обычная атака и атакующая способность бьют в неё же.
   if (behavior === 'aggressive') {
     const target = armorForAggressive(playerArmor);
-    const attackZones = makeAttack(target);
+    const attackZones: AttackZone[] = [target];
     const defenseZones: AttackZone[] = [rng.int(1, 4) as AttackZone];
     let abilityId: string | undefined;
     if (rng.chance(0.45)) abilityId = pickDamageAbility(enemy);
@@ -400,8 +381,7 @@ export function aiChooseAction(
   }
 
   if (behavior === 'defensive') {
-    const start = rng.int(1, 3) as AttackZone;
-    const defenseZones: AttackZone[] = [start, (start + 1) as AttackZone];
+    const defenseZones: AttackZone[] = [rng.int(1, 4) as AttackZone];
     const attackZones: AttackZone[] = [rng.int(1, 4) as AttackZone];
     let abilityId: string | undefined;
     if (rng.chance(0.6)) abilityId = pickAbility(enemy, 'guard');
@@ -409,25 +389,22 @@ export function aiChooseAction(
     return { attackZones, defenseZones, abilityId };
   }
 
-  // tactical: учитывает прошлые действия игрока
+  // tactical: учитывает прошлые действия игрока — защищает одну зону его последней атаки.
   let defenseZones: AttackZone[] = [];
   if (last && last.playerAttackZones.length > 0) {
-    const uniq = [...new Set(last.playerAttackZones)].sort((a, b) => a - b) as AttackZone[];
-    defenseZones = uniq.slice(0, C.defenseZonesMax);
-    if (defenseZones.length === 2 && Math.abs(defenseZones[0] - defenseZones[1]) !== 1) {
-      defenseZones = [defenseZones[0]];
-    }
+    // В истории нового формата зона одна; у старых сохранений с парой берём последнюю
+    // атакованную зону — так прежний бой продолжает работать без экрана восстановления.
+    defenseZones = [last.playerAttackZones[last.playerAttackZones.length - 1]];
   }
   if (defenseZones.length === 0) {
-    const start = rng.int(1, 3) as AttackZone;
-    defenseZones = [start, (start + 1) as AttackZone];
+    defenseZones = [rng.int(1, 4) as AttackZone];
   }
 
   const playerDefended = last?.playerDefenseZones ?? [];
   const open = ([1, 2, 3, 4] as AttackZone[]).filter((z) => !playerDefended.includes(z));
   const pool = open.length > 0 ? open : ([1, 2, 3, 4] as AttackZone[]);
   const primary = pool[rng.int(0, pool.length - 1)];
-  const attackZones = makeAttack(primary);
+  const attackZones: AttackZone[] = [primary];
 
   let abilityId: string | undefined;
   if (rng.chance(0.5)) abilityId = pickAbility(enemy, 'bleed');
@@ -443,20 +420,26 @@ const NON_STRIKE_ABILITIES = new Set<string>(NON_STRIKE_ABILITY_IDS);
 /** Проверка действия игрока; бросает Error при некорректных зонах/неизвестной связке. */
 export function validatePlayerAction(action: PlayerAction): void {
   if (!isValidZoneSelection(action.defenseZones, C.defenseZonesMax)) {
-    throw new Error('Некорректный выбор зон защиты: выберите 1–2 смежные зоны');
+    throw new Error('Некорректный выбор зон защиты: выберите одну зону');
   }
   if (action.comboId) {
     if (!COMBO_BY_ID[action.comboId]) throw new Error('Неизвестная связка');
+    // Игрок обязан выбрать одну зону и для связки: все её шаги бьют в эту зону.
+    if (!isValidZoneSelection(action.attackZones, C.attackZonesMax)) {
+      throw new Error('Некорректный выбор зон атаки: выберите одну зону');
+    }
     return;
   }
   if (action.abilityId && NON_STRIKE_ABILITIES.has(action.abilityId)) {
+    // Защитным и поддерживающим приёмам зона атаки не нужна; для совместимости
+    // допускаем пустой список или одну валидную зону.
     if (action.attackZones.length > 0 && !isValidZoneSelection(action.attackZones, C.attackZonesMax)) {
-      throw new Error('Некорректный выбор зон атаки: выберите 1–2 смежные зоны');
+      throw new Error('Некорректный выбор зон атаки: выберите одну зону');
     }
     return;
   }
   if (!isValidZoneSelection(action.attackZones, C.attackZonesMax)) {
-    throw new Error('Некорректный выбор зон атаки: выберите 1–2 смежные зоны');
+    throw new Error('Некорректный выбор зон атаки: выберите одну зону');
   }
 }
 
@@ -540,9 +523,10 @@ export function resolveTurn(battleInput: BattleState, action: PlayerAction, rng:
   const startTurn = battle.turn;
 
   // Защита противника на текущий ход — та, что он выбрал в прошлом ходу.
+  // На первом ходу истории нет: по умолчанию защищена одна зона «грудь» [2].
   const lastHistory = battle.history[battle.history.length - 1];
   const enemyDefenseNow: AttackZone[] =
-    lastHistory && lastHistory.enemyDefenseZones.length > 0 ? [...lastHistory.enemyDefenseZones] : [2, 3];
+    lastHistory && lastHistory.enemyDefenseZones.length > 0 ? [...lastHistory.enemyDefenseZones] : [2];
 
   // ---- Ход игрока ----
   const combo = action.comboId ? COMBO_BY_ID[action.comboId] : undefined;
@@ -552,19 +536,21 @@ export function resolveTurn(battleInput: BattleState, action: PlayerAction, rng:
 
   // Доступность специальных действий проверяем по данным боя: v2 — старый набор,
   // v3 — только то, что открыто таблицей. Недоступный приём/связка не тратит заряд
-  // и не срабатывает: ход выполняется обычной атакой по выбранным зонам.
+  // и не срабатывает: ход выполняется обычной атакой по выбранной зоне.
   const comboUsable = Boolean(combo && (battle.playerCombos === undefined || battle.playerCombos.includes(combo.id)));
   const abilityUsable = Boolean(abilityDef && player.abilities.includes(abilityDef.id));
   if (Boolean(action.comboId || action.abilityId) && !comboUsable && !abilityUsable) {
     if (!isValidZoneSelection(action.attackZones, C.attackZonesMax)) {
-      throw new Error('Навык недоступен: выберите зоны обычной атаки');
+      throw new Error('Навык недоступен: выберите одну зону обычной атаки');
     }
   }
 
   if (combo && comboUsable && player.spirit >= combo.spiritCost) {
     player.spirit -= combo.spiritCost;
     pushLog(battle, `${player.name} использует связку «${combo.name}»!`, 'effect');
-    actualPlayerAttackZones = [];
+    // Все шаги связки бьют в одну выбранную игроком зону; attackZone шага игнорируется.
+    const comboZone = action.attackZones[0];
+    actualPlayerAttackZones = [comboZone];
     let lastHit = false;
     for (let i = 0; i < combo.steps.length; i++) {
       const step = combo.steps[i];
@@ -576,8 +562,7 @@ export function resolveTurn(battleInput: BattleState, action: PlayerAction, rng:
         pushLog(battle, skipText, 'normal');
         continue;
       }
-      actualPlayerAttackZones.push(step.attackZone);
-      const res = strike(battle, player, enemy, step.attackZone, step.multiplier, enemyDefenseNow, rng);
+      const res = strike(battle, player, enemy, comboZone, step.multiplier, enemyDefenseNow, rng);
       lastHit = res.hit;
       if (res.hit && step.effectId && step.effectTurns) {
         addEffect(enemy, makeEffect(step.effectId, step.effectTurns, step.effectValue ?? 0));
@@ -598,7 +583,7 @@ export function resolveTurn(battleInput: BattleState, action: PlayerAction, rng:
     playerUsedAbilityId = abilityDef.id;
     applyAbility(battle, player, enemy, abilityDef, action.attackZones, enemyDefenseNow, rng);
   } else {
-    // Обычная атака (в т.ч. фолбэк, если не хватило духа)
+    // Обычная атака (в т.ч. фолбэк, если не хватило духа): одна выбранная зона.
     for (const zone of action.attackZones) {
       strike(battle, player, enemy, zone, 1, enemyDefenseNow, rng);
     }

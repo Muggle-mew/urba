@@ -236,16 +236,21 @@ try {
         // #12: блока «Приёмы» нет вовсе (до появления способностей он скрыт).
         const battleHint = (await page.locator('.battle-abilities').count()) === 0;
         // Обычная атака: выбранные зоны сохраняются после хода, активного приёма нет.
+        // Одна зона атаки и одна зона защиты: клик по голове заменяет грудь.
         await page.locator('.zone-btn.attack').filter({ hasText: 'Голова' }).click();
         const submit = page.locator('.battle-panel button.btn-primary.btn-big');
-        if ((await page.locator('.zone-btn.attack.selected').count()) !== 2) {
-          throw new Error('Зоны атаки не выбраны');
+        if ((await page.locator('.zone-btn.attack.selected').count()) !== 1) {
+          throw new Error('Зона атаки не выбрана');
         }
         await submit.click();
         await page.getByRole('button', { name: /^Совершить ход/ }).waitFor({ timeout: 3000 });
+        const attackSelected = await page.locator('.zone-btn.attack.selected').allInnerTexts();
+        const defenseSelected = await page.locator('.zone-btn.defense.selected').allInnerTexts();
         const zonePersistOk =
-          (await page.locator('.zone-btn.attack.selected').count()) === 2 &&
-          (await page.locator('.zone-btn.defense.selected').count()) === 2 &&
+          attackSelected.length === 1 &&
+          attackSelected[0] === 'Голова' &&
+          defenseSelected.length === 1 &&
+          defenseSelected[0] === 'Грудь' &&
           (await page.locator('.combo-card.active').count()) === 0;
         if (!zonePersistOk) throw new Error('Зоны не сохранились после обычной атаки');
         let before = await readSave();

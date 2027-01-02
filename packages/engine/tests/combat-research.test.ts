@@ -44,9 +44,11 @@ describe('Исследование #3', () => {
     for (const tactic of tactics) {
       for (const turn of [1, 2]) validatePlayerAction(actionFor(tactic, turn));
     }
-    expect(actionFor('T1', 1)).toEqual({ attackZones: [2], defenseZones: [2, 3] });
-    expect(actionFor('T2', 1)).toEqual({ attackZones: [1, 2], defenseZones: [2, 3] });
-    expect(actionFor('T3', 1)).toEqual({ attackZones: [1, 2], defenseZones: [1, 2] });
+    // Одна зона атаки и одна зона защиты в каждой тактике; пары зон больше не используются.
+    expect(actionFor('T1', 1)).toEqual({ attackZones: [2], defenseZones: [2] });
+    expect(actionFor('T2', 1)).toEqual({ attackZones: [1], defenseZones: [2] });
+    expect(actionFor('T3', 1)).toEqual({ attackZones: [1], defenseZones: [1] });
+    expect(actionFor('T4', 1)).toEqual({ attackZones: [3], defenseZones: [1], comboId: 'combo_rip' });
     expect(actionFor('T4', 1).comboId).toBe('combo_rip');
     expect(actionFor('T4', 2)).toEqual(actionFor('T3', 2));
   });

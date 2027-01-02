@@ -33,10 +33,10 @@ import { expForLevel, recalcDerived } from '../progression';
 import {
   isValidSavedBattle,
   isValidSavedDungeon,
-  reconcileBattleLoadout,
+  normalizeLoadedState,
+  normalizeSavedBattleZones,
   validateSave,
   validateStageASaveBase,
-  withSafeSettings,
 } from '../validation';
 
 // ---------- Публичные типы ----------
@@ -303,12 +303,13 @@ export function validateWorldSave(raw: unknown): raw is GameState {
 }
 
 /**
- * Нормализация v4 для загрузки: безопасные настройки по умолчанию и сверка
- * сохранённого боя с getPlayerLoadout. Исходный объект не мутируется.
+ * Нормализация v4 для загрузки: безопасные настройки по умолчанию, сверка
+ * сохранённого боя с getPlayerLoadout и сведение выбора зон к одной зоне.
+ * Исходный объект не мутируется.
  */
 export function normalizeWorldSave(raw: unknown): GameState | null {
   if (!validateWorldSave(raw)) return null;
-  return reconcileBattleLoadout(withSafeSettings(raw));
+  return normalizeLoadedState(raw);
 }
 
 // ---------- Перенос v3 → v4 ----------
@@ -420,7 +421,12 @@ export function migrateV3ToV4(raw: unknown, now?: number): WorldMigrationResult 
       if (!isValidBattleData(battleRaw)) {
         return migrationError('Старый бой повреждён: не хватает участников, хода, журнала или наград.');
       }
-      battle = { ...cloneData(battleRaw as unknown as BattleState), rules: 'v3' };
+      // Выбор зон старого боя сводим к одной зоне: пара из сохранения — совместимый
+      // формат, а не повреждение; история прошлых ходов остаётся как есть.
+      battle = normalizeSavedBattleZones({
+        ...cloneData(battleRaw as unknown as BattleState),
+        rules: 'v3',
+      });
       legacyBattle = true;
     }
 

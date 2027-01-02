@@ -121,6 +121,23 @@ describe('#21 · аудит: различение отсутствия, ошиб
     expect(storage.raw(WORLD_SAVE_KEY)).toBe(text);
   });
 
+  it('v4 со старым боем и выбором из двух зон — ready, а не восстановление; выбор сводится к одной зоне', () => {
+    const storage = new FaultyStorage();
+    const base = v4();
+    const battle = createBattle(base, 'en_raider', 1);
+    battle.selectedZones = { attackZones: [1, 2], defenseZones: [2, 3] };
+    const text = JSON.stringify({ ...base, battle, battleSource: 'location' });
+    storage.setItem(WORLD_SAVE_KEY, text);
+    const loaded = inspectWorldStorage(() => asStorage(storage), NOW);
+    expect(loaded.kind).toBe('ready');
+    if (loaded.kind === 'ready') {
+      expect(loaded.state.battle?.selectedZones).toEqual({ attackZones: [1], defenseZones: [2] });
+      expect(loaded.state.battle?.status).toBe('ongoing');
+    }
+    // Исходный текст сохранения не переписывается до следующей записи.
+    expect(storage.raw(WORLD_SAVE_KEY)).toBe(text);
+  });
+
   it.each([
     ['битый JSON', '{битый', 'corrupt-v4'],
     ['неизвестная версия', JSON.stringify({ ...v4(), version: 99 }), 'corrupt-v4'],

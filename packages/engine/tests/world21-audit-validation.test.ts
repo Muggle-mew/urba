@@ -1,7 +1,7 @@
 // #21 · регрессии аудита: граница между отсутствием, ошибкой чтения и повреждением,
 // безопасные настройки, обязательные поля и сверка сохранённого боя с loadout.
 import { describe, expect, it } from 'vitest';
-import type { GameState } from '@urba/shared';
+import type { AttackZone, GameState } from '@urba/shared';
 import { BALANCE } from '@urba/shared';
 import {
   applyOath,
@@ -61,16 +61,65 @@ describe('#21 · аудит: валидация v4 и безопасная за�
     expect(normalizeWorldSave(raw)).toBeNull();
   });
 
-  it('активный бой v4 принимается; выбранные зоны сохраняются при загрузке', () => {
+  it('активный бой v4 принимается; выбранная одна зона сохраняется при загрузке', () => {
     const state = v4();
     const battle = createBattle(state, 'en_raider', 1);
-    battle.selectedZones = { attackZones: [1, 2], defenseZones: [2, 3] };
+    battle.selectedZones = { attackZones: [1], defenseZones: [2] };
     const raw = { ...state, battle };
     expect(validateWorldSave(raw)).toBe(true);
     expect(normalizeWorldSave(raw)!.battle?.selectedZones).toEqual({
-      attackZones: [1, 2],
-      defenseZones: [2, 3],
+      attackZones: [1],
+      defenseZones: [2],
     });
+  });
+
+  it('старый бой v4 с выбором из двух зон не повреждение: при загрузке остаётся первая зона', () => {
+    const state = v4();
+    const battle = createBattle(state, 'en_raider', 1);
+    battle.selectedZones = { attackZones: [1, 2], defenseZones: [2, 3] };
+    // История старого боя тоже может содержать пары зон — её не переписываем.
+    battle.history = [
+      { playerAttackZones: [1, 2], playerDefenseZones: [2, 3], enemyAttackZones: [2], enemyDefenseZones: [1, 2] },
+    ];
+    const raw = { ...state, battle };
+    const snapshot = JSON.stringify(raw);
+    // Старый формат (1–2 смежные зоны) принимается: экран восстановления не показывается.
+    expect(validateWorldSave(raw)).toBe(true);
+    const loaded = normalizeWorldSave(raw);
+    expect(loaded).not.toBeNull();
+    // Из пары остаётся первая зона; исходные данные не мутируются.
+    expect(loaded!.battle?.selectedZones).toEqual({ attackZones: [1], defenseZones: [2] });
+    expect(loaded!.battle?.history).toEqual(battle.history);
+    expect(JSON.stringify(raw)).toBe(snapshot);
+  });
+
+  it('старый v3-бой с выбором из двух зон загружается: выбор сводится к первой зоне', () => {
+    const state = v3();
+    const battle = createBattle(state, 'en_raider', 1);
+    battle.selectedZones = { attackZones: [2, 3], defenseZones: [1, 2] };
+    const raw = { ...state, battle };
+    expect(validateStageASave(raw)).toBe(true);
+    const loaded = normalizeStageASave(raw);
+    expect(loaded).not.toBeNull();
+    expect(loaded!.battle?.selectedZones).toEqual({ attackZones: [2], defenseZones: [1] });
+  });
+
+  it('несовместимый выбор зон (несмежная пара, три зоны, пустой список) по-прежнему повреждение', () => {
+    const cases: { attackZones: AttackZone[]; defenseZones: AttackZone[] }[] = [
+      { attackZones: [1, 3], defenseZones: [2] },
+      { attackZones: [1], defenseZones: [2, 4] },
+      { attackZones: [1, 2, 3], defenseZones: [2] },
+      { attackZones: [], defenseZones: [2] },
+      { attackZones: [2], defenseZones: [] },
+    ];
+    for (const zones of cases) {
+      const state = v4();
+      const battle = createBattle(state, 'en_raider', 1);
+      battle.selectedZones = zones;
+      const raw = { ...state, battle };
+      expect(validateWorldSave(raw)).toBe(false);
+      expect(normalizeWorldSave(raw)).toBeNull();
+    }
   });
 
   it('v3 без settings загружается с sound=true; v3 без quests и с невалидной локацией — нет', () => {

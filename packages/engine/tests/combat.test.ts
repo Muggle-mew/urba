@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BALANCE, ENEMY_BY_ID } from '@urba/shared';
-import type { GameState, Rng } from '@urba/shared';
+import type { AttackZone, GameState, Rng } from '@urba/shared';
 import {
   aiChooseAction,
   applyDefeat,
@@ -43,7 +43,7 @@ describe('боевая система (battleEngine)', () => {
     const rng = createRng(42);
     let guard = 0;
     while (battle.status === 'ongoing' && guard < BALANCE.combat.maxTurns + 5) {
-      battle = resolveTurn(battle, { attackZones: [2], defenseZones: [2, 3] }, rng);
+      battle = resolveTurn(battle, { attackZones: [2], defenseZones: [2] }, rng);
       guard += 1;
     }
     expect(battle.status).not.toBe('ongoing');
@@ -56,7 +56,7 @@ describe('боевая система (battleEngine)', () => {
     base.enemy.dodgeChance = 0;
     base.enemy.parryChance = 0;
 
-    // Зона 2 входит в защиту противника по умолчанию [2,3], зона 1 — нет.
+    // Зона 2 входит в защиту противника по умолчанию [2], зона 1 — нет.
     const vsBlocked = resolveTurn(structuredClone(base), { attackZones: [2], defenseZones: [1] }, noLuckRng());
     const vsOpen = resolveTurn(structuredClone(base), { attackZones: [1], defenseZones: [1] }, noLuckRng());
 
@@ -75,7 +75,7 @@ describe('боевая система (battleEngine)', () => {
     const startSpirit = battle.player.spirit;
     battle = resolveTurn(
       battle,
-      { attackZones: [2], defenseZones: [2, 3], abilityId: 'ab_power_shot' },
+      { attackZones: [2], defenseZones: [2], abilityId: 'ab_power_shot' },
       noLuckRng(),
     );
     expect(battle.player.spirit).toBe(
@@ -116,7 +116,7 @@ describe('боевая система (battleEngine)', () => {
     const startSpirit = battle.player.spirit;
     battle = resolveTurn(
       battle,
-      { attackZones: [], defenseZones: [2, 3], comboId: 'combo_rip' },
+      { attackZones: [3], defenseZones: [2], comboId: 'combo_rip' },
       noLuckRng(),
     );
     expect(battle.player.spirit).toBe(
@@ -136,17 +136,72 @@ describe('боевая система (battleEngine)', () => {
     battle = resolveTurn(battle, { attackZones: [1], defenseZones: [4] }, noLuckRng());
     const last = battle.history[battle.history.length - 1];
     expect(last.playerAttackZones).toEqual([1]);
-    expect(last.enemyDefenseZones).toContain(1);
+    // Тактик защищает ровно одну зону — последнюю атакованную игроком.
+    expect(last.enemyDefenseZones).toEqual([1]);
   });
 
-  it('граничный: валидация зон — только смежные пары, переключение не превышает лимит', () => {
-    expect(isValidZoneSelection([1, 2], 2)).toBe(true);
-    expect(isValidZoneSelection([1, 3], 2)).toBe(false);
-    expect(isValidZoneSelection([], 2)).toBe(false);
-    expect(isValidZoneSelection([1, 2, 3], 2)).toBe(false);
-    expect(toggleZone([1], 2, 2)).toEqual([1, 2]);
-    expect(toggleZone([1, 2], 4, 2)).toEqual([4]);
-    expect(toggleZone([2, 3], 2, 2)).toEqual([3]);
+  it('нормальный: связка бьёт всеми шагами в одну выбранную зону, attackZone шагов игнорируется', () => {
+    const state = makeState();
+    const battle = createBattle(state, 'en_raider', 3);
+    battle.player.hp = 1000;
+    battle.player.maxHp = 1000;
+    battle.player.spirit = 20;
+    battle.player.minDamage = 10;
+    battle.player.maxDamage = 10;
+    battle.player.damageMultiplier = 1;
+    battle.player.critChance = 0;
+    battle.enemy.hp = 1000;
+    battle.enemy.maxHp = 1000;
+    battle.enemy.armor = { 1: 2, 2: 2, 3: 2, 4: 2 };
+    battle.enemy.dodgeChance = 0;
+    battle.enemy.parryChance = 0;
+    battle.enemy.critChance = 0;
+    battle.enemy.effects = [];
+    // У combo_burst attackZone шагов — 2, 1 и 4; выбираем зону 1, и все три удара идут в неё.
+    const next = resolveTurn(
+      battle,
+      { attackZones: [1], defenseZones: [1], comboId: 'combo_burst' },
+      noLuckRng(),
+    );
+    const playerStrikes = next.log.filter((l) => l.text.startsWith('Тестер → '));
+    expect(playerStrikes).toHaveLength(3);
+    expect(playerStrikes.every((l) => l.text.includes('→ голова:'))).toBe(true);
+    // В историю попадает выбранная одна зона, а не зоны шагов.
+    expect(next.history[0].playerAttackZones).toEqual([1]);
+  });
+
+  it('граничный: tactical со старым history из пары зон защищает одну последнюю атакованную зону', () => {
+    const state = makeState();
+    const battle = createBattle(state, 'en_psionic', 5);
+    // Такой history остался от боя до правила «одна зона»: пара зон не должна ломать ИИ.
+    battle.history = [
+      {
+        playerAttackZones: [1, 2],
+        playerDefenseZones: [3, 4],
+        enemyAttackZones: [2, 3],
+        enemyDefenseZones: [1, 2],
+      },
+    ];
+    const action = aiChooseAction(battle.enemy, 'tactical', battle.history, battle.player.armor, createRng(7));
+    expect(action.defenseZones).toEqual([2]);
+    expect(action.attackZones).toHaveLength(1);
+  });
+
+  it('граничный: валидна ровно одна зона; max=1, пары не проходят, переключение заменяет зону', () => {
+    expect(BALANCE.combat.attackZonesMax).toBe(1);
+    expect(BALANCE.combat.defenseZonesMax).toBe(1);
+    expect(isValidZoneSelection([2], 1)).toBe(true);
+    expect(isValidZoneSelection([1], 1)).toBe(true);
+    // Пары (в том числе смежные), пустой список и зоны вне 1–4 недопустимы.
+    expect(isValidZoneSelection([1, 2], 1)).toBe(false);
+    expect(isValidZoneSelection([2, 3], 1)).toBe(false);
+    expect(isValidZoneSelection([], 1)).toBe(false);
+    expect(isValidZoneSelection([1, 2, 3], 1)).toBe(false);
+    expect(isValidZoneSelection([5 as AttackZone], 1)).toBe(false);
+    // При лимите 1 выбор работает как переключатель: всегда ровно одна зона.
+    expect(toggleZone([2], 1, 1)).toEqual([1]);
+    expect(toggleZone([1], 1, 1)).toEqual([1]);
+    expect(toggleZone([], 4, 1)).toEqual([4]);
   });
 
   it('нормальный: босс переходит во вторую фазу при HP ≤ 50%: растут урон и броня, есть запись в логе', () => {
@@ -209,14 +264,34 @@ describe('боевая система (battleEngine)', () => {
     expect(battle.log.some((l) => l.tone === 'crit' && l.text.includes('КРИТ'))).toBe(true);
   });
 
-  it('ошибка: неизвестный противник и некорректные зоны бросают исключение', () => {
+  it('ошибка: неизвестный противник, пары/пустые зоны и combo без зоны бросают исключение', () => {
     const state = makeState();
     expect(() => createBattle(state, 'en_unknown', 1)).toThrow('Неизвестный противник');
     const battle = createBattle(state, 'en_raider', 1);
-    expect(() => resolveTurn(battle, { attackZones: [1, 3], defenseZones: [2] }, noLuckRng())).toThrow();
-    expect(() => resolveTurn(battle, { attackZones: [2], defenseZones: [] }, noLuckRng())).toThrow();
+    // Пары зон больше не проходят ни в атаке, ни в защите — даже смежные.
+    expect(() =>
+      resolveTurn(battle, { attackZones: [1, 2], defenseZones: [2] }, noLuckRng()),
+    ).toThrow('Некорректный выбор зон атаки: выберите одну зону');
+    expect(() =>
+      resolveTurn(battle, { attackZones: [2], defenseZones: [2, 3] }, noLuckRng()),
+    ).toThrow('Некорректный выбор зон защиты: выберите одну зону');
+    expect(() =>
+      resolveTurn(battle, { attackZones: [2], defenseZones: [] }, noLuckRng()),
+    ).toThrow('Некорректный выбор зон защиты: выберите одну зону');
     expect(() => validatePlayerAction({ attackZones: [2], defenseZones: [2], comboId: 'combo_nope' })).toThrow('Неизвестная связка');
+    // Связке нужна ровно одна выбранная зона атаки.
+    expect(() =>
+      validatePlayerAction({ attackZones: [], defenseZones: [2], comboId: 'combo_rip' }),
+    ).toThrow('Некорректный выбор зон атаки: выберите одну зону');
+    expect(() =>
+      validatePlayerAction({ attackZones: [1, 2], defenseZones: [2], comboId: 'combo_rip' }),
+    ).toThrow('Некорректный выбор зон атаки: выберите одну зону');
+    // Атакующей способности нужна одна зона; защитной/поддерживающей можно и без зоны.
+    expect(() =>
+      validatePlayerAction({ attackZones: [], defenseZones: [2], abilityId: 'ab_power_shot' }),
+    ).toThrow('Некорректный выбор зон атаки: выберите одну зону');
     expect(() => validatePlayerAction({ attackZones: [], defenseZones: [2], abilityId: 'ab_medkit' })).not.toThrow();
+    expect(() => validatePlayerAction({ attackZones: [2], defenseZones: [2], abilityId: 'ab_medkit' })).not.toThrow();
   });
 
   it('граничный: ход в завершённом бою не меняет состояние; aiChooseAction возвращает допустимые зоны', () => {
@@ -228,7 +303,10 @@ describe('боевая система (battleEngine)', () => {
     const enemy = battle.enemy;
     for (const behavior of ['aggressive', 'defensive', 'tactical'] as const) {
       const action = aiChooseAction(enemy, behavior, battle.history, battle.player.armor, createRng(7));
-      expect(action.attackZones.length).toBeGreaterThanOrEqual(1);
+      // Одна атакующая и одна защитная зона у любого поведения — без пар и смежности.
+      expect(action.attackZones).toHaveLength(1);
+      expect(action.defenseZones).toHaveLength(1);
+      expect(isValidZoneSelection(action.attackZones, BALANCE.combat.attackZonesMax)).toBe(true);
       expect(isValidZoneSelection(action.defenseZones, BALANCE.combat.defenseZonesMax)).toBe(true);
     }
   });

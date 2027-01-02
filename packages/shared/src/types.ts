@@ -201,6 +201,11 @@ export interface AbilityDef {
 }
 
 export interface ComboStep {
+  /**
+   * @deprecated С 02.01.2027 движок не использует зону шага: все шаги связки бьют в одну
+   * выбранную игроком зону (PlayerAction.attackZones[0]). Поле оставлено для совместимости
+   * со старыми данными и сохранениями; в описаниях связок зоны по шагам не указываются.
+   */
   attackZone: AttackZone;
   multiplier: number;
   needDamage?: boolean;

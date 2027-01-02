@@ -9,7 +9,7 @@ import {
   WORLD21_DUNGEON_BY_ID,
   isStageAFaction,
 } from '@urba/shared';
-import type { DungeonState, Faction, GameState, TravelState } from '@urba/shared';
+import type { AttackZone, BattleState, DungeonState, Faction, GameState, TravelState } from '@urba/shared';
 import { getPlayerLoadout } from './loadout';
 
 export { SAVE_KEY, SAVE_VERSION };
@@ -27,11 +27,22 @@ function isStringArray(v: unknown): v is string[] {
 }
 
 /**
- * Выбранные зоны — 1–2 смежные зоны. Проверяем форму до отрисовки боя, чтобы
- * повреждённое поле не роняло экран и не открывало недопустимый выбор.
+ * Действующее правило выбора зон: от 1 до max зон из 1–4 без повторов. При лимите 1
+ * допустима ровно одна зона; пары и смежность больше не применяются. Проверяем форму
+ * до отрисовки боя, чтобы повреждённое поле не роняло экран.
  */
 function isZoneList(v: unknown, max: number): boolean {
   if (!Array.isArray(v) || v.length < 1 || v.length > max) return false;
+  if (!v.every((z) => z === 1 || z === 2 || z === 3 || z === 4)) return false;
+  return new Set(v).size === v.length;
+}
+
+/**
+ * Совместимость сохранений до правила «одна зона»: 1–2 смежные зоны. Такие значения
+ * не считаем повреждением — при загрузке от них остаётся первая зона.
+ */
+function isLegacyZoneList(v: unknown): boolean {
+  if (!Array.isArray(v) || v.length < 1 || v.length > 2) return false;
   if (!v.every((z) => z === 1 || z === 2 || z === 3 || z === 4)) return false;
   const sorted = [...v].sort((a, b) => a - b);
   if (new Set(sorted).size !== sorted.length) return false;
@@ -59,10 +70,31 @@ export function isValidSavedBattle(value: unknown): boolean {
   if (!isRecord(value.rewards) || !isFiniteNumber(value.rewards.exp) || !isFiniteNumber(value.rewards.gold)) return false;
   if (value.selectedZones !== undefined) {
     if (!isRecord(value.selectedZones)) return false;
-    if (!isZoneList(value.selectedZones.attackZones, BALANCE.combat.attackZonesMax)) return false;
-    if (!isZoneList(value.selectedZones.defenseZones, BALANCE.combat.defenseZonesMax)) return false;
+    const { attackZones, defenseZones } = value.selectedZones;
+    // Принимаем действующее правило и старый формат (1–2 смежные зоны): старый выбор
+    // не должен отправлять игрока на экран восстановления, его приводит к одной зоне
+    // normalizeSavedBattleZones при загрузке.
+    if (!isZoneList(attackZones, BALANCE.combat.attackZonesMax) && !isLegacyZoneList(attackZones)) return false;
+    if (!isZoneList(defenseZones, BALANCE.combat.defenseZonesMax) && !isLegacyZoneList(defenseZones)) return false;
   }
   return true;
+}
+
+/**
+ * Приводит выбор зон активного боя к действующему правилу «одна зона»: из старой пары
+ * (1–2 смежные зоны) остаётся первая зона. Старые пары — совместимый формат, а не
+ * повреждение. Вход не мутируется; если менять нечего, возвращается тот же объект боя.
+ */
+export function normalizeSavedBattleZones(battle: BattleState): BattleState {
+  const selected = battle.selectedZones;
+  if (!selected) return battle;
+  if (!isLegacyZoneList(selected.attackZones) || !isLegacyZoneList(selected.defenseZones)) return battle;
+  const attackZones: AttackZone[] = [selected.attackZones[0]];
+  const defenseZones: AttackZone[] = [selected.defenseZones[0]];
+  if (attackZones.length === selected.attackZones.length && defenseZones.length === selected.defenseZones.length) {
+    return battle;
+  }
+  return { ...battle, selectedZones: { attackZones, defenseZones } };
 }
 
 /** Структурная проверка активного похода: известное подземелье, seed, позиция, resolved. */
@@ -124,6 +156,18 @@ export function reconcileBattleLoadout(state: GameState): GameState {
   };
 }
 
+/**
+ * Нормализация загруженного состояния: безопасные настройки, сверка набора героя
+ * с уровнем и приведение выбора зон активного боя к правилу «одна зона». Исходные
+ * данные не мутируются.
+ */
+export function normalizeLoadedState(state: GameState): GameState {
+  const withLoadout = reconcileBattleLoadout(withSafeSettings(state));
+  if (!withLoadout.battle) return withLoadout;
+  const battle = normalizeSavedBattleZones(withLoadout.battle);
+  return battle === withLoadout.battle ? withLoadout : { ...withLoadout, battle };
+}
+
 /** Проверка минимально необходимой структуры сохранения. */
 export function validateSave(raw: unknown): raw is GameState {
   if (!isRecord(raw)) return false;
@@ -166,11 +210,12 @@ export function validateStageASave(raw: unknown): raw is GameState {
 
 /**
  * Нормализация v3 для загрузки: проверяет структуру и восстанавливает только
- * безопасные настройки. Возвращает новый объект, исходные данные не мутирует.
+ * безопасные настройки, а выбор зон старого боя сводит к одной зоне. Возвращает
+ * новый объект, исходные данные не мутирует.
  */
 export function normalizeStageASave(raw: unknown): GameState | null {
   if (!validateStageASave(raw)) return null;
-  return reconcileBattleLoadout(withSafeSettings(raw));
+  return normalizeLoadedState(raw);
 }
 
 // ---------- Миграция v1 (прототип, старый сеттинг) → v2 ----------
